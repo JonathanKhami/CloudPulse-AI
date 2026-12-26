@@ -107,7 +107,6 @@ test('sidebar navigation shows the correct phase for each planned page', async (
   await page.getByRole('button', { name: 'Expand sidebar' }).click()
   for (const [name, phase] of Object.entries({
     'AI Assistant': 5,
-    'Anomaly Detection': 4,
     'Cost Optimization': 6,
     Analytics: 6,
   })) {

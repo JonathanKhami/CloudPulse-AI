@@ -32,11 +32,6 @@ export const planned: Partial<Record<Page, { phase: number; description: string 
     description:
       'Ask about an incident and get a read-only explanation grounded in logs and documentation, with citations.',
   },
-  anomalies: {
-    phase: 4,
-    description:
-      'Explore Isolation Forest anomaly scores and compare detections against threshold rules on labeled test data.',
-  },
   costs: {
     phase: 6,
     description:

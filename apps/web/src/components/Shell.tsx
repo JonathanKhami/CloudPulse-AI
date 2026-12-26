@@ -99,7 +99,7 @@ function Sidebar({
       {!collapsed && (
         <>
           {health}
-          <small>v0.3.0</small>
+          <small>v0.4.0</small>
         </>
       )}
     </span>
@@ -435,12 +435,18 @@ export function Shell({
       {help && (
         <Modal
           title="Dashboard guide"
-          description="CloudPulse AI · Phase 3"
+          description="CloudPulse AI · Phase 4"
           onClose={() => setHelp(false)}
         >
           <section className="space-y-3 text-sm leading-relaxed text-muted-foreground">
             {localAllowed && (
               <>
+                <h2>Anomaly Detection</h2>
+                <p>
+                  The local model needs 60 earlier readings to learn a baseline. Choose Evaluation to
+                  compare the model with the default alert rules on a labeled simulation. Only alert
+                  rules open incidents.
+                </p>
                 <h2>Failure Simulator</h2>
                 <p>
                   Choose a sandbox service and start a timed simulation. The monitor checks synthetic

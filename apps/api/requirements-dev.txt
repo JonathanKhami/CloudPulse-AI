@@ -22,6 +22,10 @@ click==8.5.1
     # via
     #   -c requirements.txt
     #   uvicorn
+cloudpickle==3.1.3
+    # via
+    #   -c requirements.txt
+    #   joblib
 colorama==0.4.6 ; sys_platform == 'win32'
     # via pytest
 fastapi==0.168.4
@@ -46,6 +50,10 @@ idna==3.22
     #   httpx2
 iniconfig==2.3.1
     # via pytest
+joblib==1.6.0
+    # via
+    #   -c requirements.txt
+    #   scikit-learn
 mako==1.4.3
     # via
     #   -c requirements.txt
@@ -54,12 +62,27 @@ markupsafe==3.0.4
     # via
     #   -c requirements.txt
     #   mako
+narwhals==2.31.0
+    # via
+    #   -c requirements.txt
+    #   scikit-learn
+numpy==2.5.5
+    # via
+    #   -c requirements.txt
+    #   cloudpulse-api (pyproject.toml)
+    #   pandas
+    #   scikit-learn
+    #   scipy
 opentelemetry-api==1.46.2
     # via
     #   -c requirements.txt
     #   fastapi
 packaging==26.4
     # via pytest
+pandas==3.1.2
+    # via
+    #   -c requirements.txt
+    #   cloudpulse-api (pyproject.toml)
 pluggy==1.7.0
     # via pytest
 psutil==7.2.2
@@ -87,12 +110,24 @@ pygments==2.21.1
     # via pytest
 pytest==9.2.0
     # via cloudpulse-api (pyproject.toml)
+python-dateutil==4.0.0
+    # via
+    #   -c requirements.txt
+    #   pandas
 python-dotenv==1.2.4
     # via
     #   -c requirements.txt
     #   cloudpulse-api (pyproject.toml)
 ruff==0.17.8
     # via cloudpulse-api (pyproject.toml)
+scikit-learn==1.10.0
+    # via
+    #   -c requirements.txt
+    #   cloudpulse-api (pyproject.toml)
+scipy==1.18.1
+    # via
+    #   -c requirements.txt
+    #   scikit-learn
 sqlalchemy==2.1.10
     # via
     #   -c requirements.txt
@@ -102,6 +137,10 @@ starlette==1.11.2
     # via
     #   -c requirements.txt
     #   fastapi
+threadpoolctl==3.8.0
+    # via
+    #   -c requirements.txt
+    #   scikit-learn
 truststore==0.10.5 ; sys_platform != 'emscripten'
     # via
     #   httpcore2
@@ -125,10 +164,12 @@ typing-inspection==0.4.5
     #   -c requirements.txt
     #   fastapi
     #   pydantic
-tzdata==2026.6 ; sys_platform == 'win32'
+tzdata==2026.6
     # via
     #   -c requirements.txt
+    #   pandas
     #   psycopg
+    #   python-dateutil
 uvicorn==0.58.0
     # via
     #   -c requirements.txt

@@ -105,7 +105,9 @@ def main() -> int:
             [
                 PYTHON,
                 "-c",
-                "import fastapi, uvicorn, psutil, sqlalchemy, alembic, websockets",
+                "import sys, fastapi, uvicorn, psutil, sqlalchemy, alembic, websockets\n"
+                "from importlib.util import find_spec\n"
+                "sys.exit(any(find_spec(m) is None for m in ('sklearn', 'numpy', 'pandas')))",
             ],
             cwd=API,
             stderr=subprocess.DEVNULL,

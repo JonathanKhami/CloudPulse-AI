@@ -1,3 +1,4 @@
+import { AnomalyPanel } from '@/features/anomalies/Panel'
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Layers, Pause, Play, RefreshCw } from 'lucide-react'
 import { Shell } from './components/Shell'
@@ -152,7 +153,7 @@ function DemoDashboard({
         <div className="flex items-center gap-3">
           <h1>{name}</h1>
           {page === 'simulator' && <span className="lab-tag">Sandbox</span>}
-          {!plan && page !== 'settings' && page !== 'simulator' && (
+          {!plan && page !== 'settings' && page !== 'simulator' && page !== 'anomalies' && (
             <Hint
               text={live ? 'Pause updates · Every ' + speed : 'Resume automatic updates'}
               side="bottom"
@@ -167,7 +168,7 @@ function DemoDashboard({
             </Hint>
           )}
         </div>
-        {!plan && page !== 'settings' && page !== 'simulator' && (
+        {!plan && page !== 'settings' && page !== 'simulator' && page !== 'anomalies' && (
           <div className="filters">
             <Choice<Environment>
               name="Environment"
@@ -194,6 +195,7 @@ function DemoDashboard({
           </div>
         )}
       </div>
+      {page === 'anomalies' && <AnomalyPanel local={false} />}
       {page === 'simulator' && (
         <Suspense fallback={<p role="status">Loading simulator…</p>}>
           <FailureSimulator />
@@ -240,8 +242,8 @@ function DemoDashboard({
       {page === 'incidents' && (
         <>
           <p className="section-note">
-            This is a read-only demo history. Automatic detection and incident management are planned for
-            Phase 3.
+            This demo history is read-only. Open Failure Simulator to trigger and manage a sandbox
+            incident.
           </p>
           <IncidentList
             key={preset}

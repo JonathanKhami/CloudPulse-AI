@@ -1,22 +1,27 @@
 # CloudPulse AI
 
-CloudPulse AI measures computer performance, detects sustained problems and records how long they take to resolve. Try a controlled failure on a fictional service, inspect the incident timeline and see which rule triggered it.
+CloudPulse AI monitors a computer, opens incidents for sustained problems and highlights unusual combinations of metrics. Use the dashboard to inspect a live reading or compare two detection methods on the same labeled simulation.
 
-**Phase 3 · Alerts, incident management and failure simulation**  
-This is a local development project. You can run it without cloud credentials, paid services or Docker. Detection uses configurable rules. Machine learning and the AI assistant are scheduled for later phases.
+**Phase 4 · Anomaly detection and disk forecasting**
 
-[Architecture and interview walkthrough](docs/architecture.md) · [API reference](apps/api/README.md) · [Database guide](docs/database.md) · [Email previews](docs/notifications.md) · [Eight-phase roadmap](ROADMAP.md)
+Run the React dashboard, FastAPI service and SQLite database locally with no cloud account, paid keys or Docker. A configurable rules engine handles alerts. A scikit-learn Isolation Forest supplies a second signal for investigating unusual activity.
+
+[Architecture and interview walkthrough](docs/architecture.md) · [API reference](apps/api/README.md) · [Model evaluation](docs/evaluation.md) · [Disk forecast](docs/forecast.md) · [Database guide](docs/database.md) · [Email previews](docs/notifications.md) · [Eight-phase roadmap](ROADMAP.md)
 
 ## Run it on your Mac
 
-Use Node.js 24 with npm and Python 3.12 or 3.13. If an earlier version is running, press **Ctrl+C** in its Terminal window first. In a fresh Terminal, enter the directory containing this README. For the Phase 3 download, run the following commands after unzipping.
+Use Node.js 24 with npm, Python 3.12 or 3.13 and Git. If CloudPulse is running, press **Ctrl+C** in its Terminal window first. To install a fresh copy, open Terminal and run the following commands.
 
 ```sh
-cd ~/Downloads/cloudpulse-ai-phase-3
+cd ~/Downloads
+git clone https://github.com/JonathanKhami/CloudPulse-AI.git cloudpulse-ai-phase-4
+cd cloudpulse-ai-phase-4
 python3 scripts/dev.py --setup
 ```
 
-Setup downloads the pinned packages, creates a Python virtual environment in the project and applies the database migrations. Keep Terminal open. When Vite is ready, open [http://127.0.0.1:3000](http://127.0.0.1:3000). The first readings may take five seconds. A new installation starts with empty history. This folder is independent from Phase 2. To bring over existing SQLite measurements, follow the [optional transfer instructions](docs/database.md#transfer-phase-2-history) before the first startup.
+Setup installs the pinned packages, creates a Python virtual environment and applies database migrations. Keep Terminal open. When Vite is ready, open [http://127.0.0.1:3000](http://127.0.0.1:3000). Allow five seconds for the first CPU reading.
+
+A fresh copy starts with an empty history. Your previous folder stays intact. To bring over an existing SQLite database, follow the [optional transfer instructions](docs/database.md#transfer-an-earlier-sqlite-database) **before** the first launch. If you already cloned the repository with Git, you can update that checkout with `git pull --ff-only` and run `python3 scripts/dev.py --setup` there to keep using its database.
 
 Press **Ctrl+C** in Terminal to stop both services. Next time, run the following from the project directory.
 
@@ -25,6 +30,20 @@ python3 scripts/dev.py
 ```
 
 The same commands work from the project root on Linux with Python venv support. In Windows PowerShell use `py -3.13` in place of `python3`. The read-only process list requires macOS or Linux.
+
+## Compare anomaly detection with alert rules
+
+Open [Anomaly Detection](http://127.0.0.1:3000/#anomalies) and select **Evaluation**. You can try this immediately. The replay runs in memory with synthetic readings. It never opens a real incident.
+
+![Labeled evaluation with detector comparison, anomaly scores and the measurements behind a critical reading](docs/anomalies.png)
+
+1. **Read the chart.** Purple intervals mark injected failures. Amber dots show readings the model flagged. The highest score occurs during overlapping memory pressure and upstream errors. Compare the error rate at that point with the training median.
+2. **Investigate a miss.** Change **All readings** to **Model misses**. Step through the matching readings with the arrows. At 09:06:55 UTC, memory is still above 90%. The default rules have an open alert, while the model calls that reading normal.
+3. **Check a false alarm.** Choose **False alarms** and inspect the scheduled batch. A reading can be unusual and still represent healthy activity.
+4. **Try your own data.** Switch to **Local model** under **Local host**. A new installation needs 60 complete readings and a later sample, about five minutes. The model uses varying CPU, memory and disk measurements plus API latency and error rate when available. A score measures how unusual a reading looks. It cannot tell whether a program is safe.
+5. **Check disk growth.** The [forecast](docs/forecast.md) uses the disk threshold under **Incidents → Alert rules**. It needs at least 24 hours of readings and checks a trend against later measurements before projecting a date. A noisy or flat trend can leave the date unavailable.
+
+The benchmark used 720 earlier readings for training and 240 later readings for testing. Of the 50 faulty readings, the default rules detected 34 with three false alarms. Isolation Forest detected 27 with eight false alarms. The rules achieved **78.16% F1** versus **63.53%** for the model. These results describe one synthetic workload. The [evaluation guide](docs/evaluation.md) includes the command to reproduce them, the labels, precision, recall and a breakdown of errors.
 
 ## Try a 15-second outage
 
@@ -101,10 +120,10 @@ The default API tests use temporary SQLite files. See the [database guide](docs/
 | Location | Responsibility |
 | --- | --- |
 | `scripts/dev.py` | Setup, migrations, local servers and shutdown |
-| `apps/api/app` | Collector, alert engine, incident state, local email archive, HTTP and WebSocket routes |
+| `apps/api/app` | Collector, alert engine, anomaly detector, evaluation, disk forecast and API routes |
 | `apps/api/migrations` | Versioned database schema |
-| `apps/web/src/features` | React and TypeScript views for local readings, the demo fleet and the simulator |
+| `apps/web/src/features` | React and TypeScript views for local readings, the demo fleet, simulator and model evaluation |
 | `apps/web/src/data` and `hooks` | Runtime validation, timeline merging, live subscriptions and demo generation |
 | `apps/api/tests`, `apps/web/tests` | API, database and browser checks |
 
-The next milestone is Phase 4. It will evaluate an Isolation Forest anomaly detector against the threshold rules on labeled, held-out observations. See the [roadmap](ROADMAP.md) for acceptance criteria.
+Phase 5 will add a read-only troubleshooting assistant that cites evidence from logs and documentation. See the [roadmap](ROADMAP.md) for acceptance criteria.

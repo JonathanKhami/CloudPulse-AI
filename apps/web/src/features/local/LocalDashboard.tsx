@@ -1,3 +1,4 @@
+import { AnomalyPanel } from '@/features/anomalies/Panel'
 import { Operations, FailureSimulator } from '@/features/operations/Operations'
 import { useReport } from '@/features/operations/useReport'
 import { signals } from '@/features/operations/model'
@@ -145,7 +146,7 @@ export default function LocalDashboard({ page, go: visit, changeSource }: Dashbo
           <h2>{feed.failed ? 'Local metrics unavailable' : 'Waiting for your first reading'}</h2>
           <p className="section-note">
             {feed.failed
-              ? 'Check that the Phase 3 API is running.'
+              ? 'Check that the local API is running.'
               : 'The collector samples your computer every five seconds.'}
           </p>
           <Button variant="outline" onClick={useDemo}>
@@ -197,6 +198,7 @@ export default function LocalDashboard({ page, go: visit, changeSource }: Dashbo
         </>
       )}
       {page === 'incidents' && <Operations api={incidents} launch={() => go('simulator')} />}
+      {page === 'anomalies' && <AnomalyPanel local />}
       {page === 'simulator' && <FailureSimulator />}
       {page === 'settings' && (
         <section className="panel max-w-3xl space-y-5 p-6">

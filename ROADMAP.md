@@ -1,6 +1,6 @@
 # CloudPulse AI roadmap
 
-**Phases 1–3 are complete.** Phases 4–8 are planned.
+**Phases 1–4 are complete.** Phases 5–8 are planned.
 
 Each section lists the checks that show a phase is complete. Keep simulated and observed data distinguishable throughout the project. Report measurements only when someone can reproduce them.
 
@@ -32,6 +32,8 @@ Use the [15-second walkthrough](README.md#try-a-15-second-outage) to repeat the 
 - Test email or Slack notifications with a controlled destination. Use a timed scenario to verify mean time to detect and mean time to resolve against recorded event timestamps.
 
 ## Phase 4 · Machine learning anomaly detection
+
+Follow the [dashboard walkthrough](README.md#compare-anomaly-detection-with-alert-rules), reproduce the [labeled evaluation](docs/evaluation.md) and review the [forecast checks](docs/forecast.md).
 
 - Prepare infrastructure samples with pandas and NumPy. Train a scikit-learn Isolation Forest and document the features, data source and training window.
 - Score incoming observations and display severity with the anomaly score. Demonstrate how an unusual observation relates to the underlying readings.

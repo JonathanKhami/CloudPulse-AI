@@ -158,6 +158,32 @@ class Store:
                 columns.time
             )
 
+        return self._read_samples(query)
+
+    def recent(self, host: str, start: datetime, end: datetime, limit: int) -> list[Sample]:
+        """Read a contiguous tail for model fitting, without chart downsampling."""
+        if start.utcoffset() is None or end.utcoffset() is None:
+            raise ValueError("History bounds require UTC offsets")
+        if start > end or limit < 1:
+            raise ValueError("Invalid time range or limit")
+        columns = samples.c
+        query = (
+            sa.select(*(column.label(column.key) for column in columns))
+            .where(
+                columns.host == host,
+                columns.time.between(start.astimezone(UTC), end.astimezone(UTC)),
+            )
+            .order_by(columns.time.desc())
+            .limit(limit)
+        )
+        return self._read_samples(query)[::-1]
+
+    def incident_snapshot(self) -> str | None:
+        with self.engine.connect() as connection:
+            query = sa.select(incident_state.c.snapshot).where(incident_state.c.id == 1)
+            return connection.execute(query).scalar_one()
+
+    def _read_samples(self, query: sa.Select) -> list[Sample]:
         with self.engine.connect() as connection:
             result = []
             for row in connection.execute(query).mappings():

@@ -1,4 +1,4 @@
-# CloudPulse API
+# CloudPulse API 0.4.0
 
 The API measures the computer running the Python process. It records one snapshot at startup and another every five seconds, even when no browser is open. Switching the dashboard to simulated data changes what the browser displays. To stop collection, stop the API with Ctrl+C.
 
@@ -29,6 +29,8 @@ curl -i http://127.0.0.1:8100/health
 curl -s 'http://127.0.0.1:8100/api/v1/metrics?host=local&window=15m'
 curl -i -X POST http://127.0.0.1:8100/api/v1/metrics
 curl -s http://127.0.0.1:8100/api/v1/processes
+curl -fsS http://127.0.0.1:8100/api/v1/anomalies/local | python3 -m json.tool
+curl -fsS http://127.0.0.1:8100/api/v1/anomalies/evaluation | python3 -m json.tool
 ```
 
 | Request | Success | Meaning |
@@ -37,6 +39,8 @@ curl -s http://127.0.0.1:8100/api/v1/processes
 | `GET /api/v1/metrics` | 200 | History in chronological order, storage backend, sampling interval and platform. No readings yields an empty `samples` list. |
 | `POST /api/v1/metrics` | 201 | Capture, persist and broadcast a new local sample. Body and query must be empty. One manual capture per five seconds across all clients. |
 | `GET /api/v1/processes` | 200 | The latest in-memory process list and sample time. |
+| `GET /api/v1/anomalies/local` | 200 | Local anomaly scores and an advisory disk forecast, including progress while the model gathers data. |
+| `GET /api/v1/anomalies/evaluation` | 200 | A reproducible comparison of Isolation Forest and the default incident rules on synthetic data. |
 | `WS /api/v1/metrics/stream` | 101 | A read-only feed of individual JSON samples. The first message is the most recent fresh sample. |
 
 ### Query history
@@ -54,13 +58,29 @@ Each successful write removes observations more than seven days older than the n
 | `memory_used_bytes`, `memory_total_bytes`, `disk_used_bytes`, `disk_total_bytes` | Memory used is total minus available. Filesystem percentages account for reserved space on some platforms. |
 | `inbound`, `outbound` | Received and transmitted megabits per second from counter changes, excluding the standard Linux and macOS loopback interfaces. Virtual interfaces may count the same traffic twice. |
 | `uptime_seconds` | Seconds since the host booted. |
-| `requests`, `latency`, `error_rate` | Completed HTTP request count, mean server response time in milliseconds and percentage with status 400 or greater since the prior collection attempt. Includes local dashboard polling and health checks. Excludes sandbox routes, WebSocket traffic and requests blocked before routing. |
+| `requests`, `latency`, `error_rate` | Completed HTTP request count, mean server response time in milliseconds and percentage with status 400 or greater since the prior collection attempt. Includes local dashboard polling and health checks. Excludes anomaly and sandbox routes, WebSocket traffic and requests blocked before routing. |
 
 A null value means unavailable. CPU and network rates need two valid readings. During an interval with zero requests the API reports null for both latency and error rate. Manual captures create an extra interval and do not reset the automatic schedule.
 
 On supported POSIX systems the process endpoint reports accessible processes belonging to the current user. Each entry contains a PID, short name, CPU usage and resident memory in MiB. A process using two full logical cores can reach 200% CPU. Process names, PIDs and per-process readings stay in memory. Process arguments, environment variables and file contents are outside the collection scope.
 
-## Phase 3 incident management
+## Anomaly detection and disk forecasts
+
+Both anomaly endpoints are read-only. They require the same local client, Host and browser Origin checks as telemetry. Send no query parameters or request body. Neither endpoint contributes to the API's request, latency or error counters.
+
+The local endpoint returns a `LocalReport`. The dashboard polls every five seconds while the Local model view is open. The [architecture guide](../../docs/architecture.md#how-the-local-analysis-works) explains how the API separates training and scoring windows and refreshes the baseline.
+
+| Fields | Interpretation |
+| --- | --- |
+| `status`, `reason`, `last_sample` | `warming` needs more readings, `waiting` needs more variation and `ready` means a baseline is available. Check the explanation and latest local timestamp, which can be null. |
+| `training_count`, `minimum`, `train_start`, `train_end` | Training count, minimum of 60 complete readings and the time bounds of the baseline when available. |
+| `features`, `threshold` | Measurements used by the model and its anomaly score cutoff, which is null before fitting. Higher scores indicate more unusual observations. |
+| `points` | Up to 120 recent points with time, readings, score, severity and up to three deviations from the baseline. An incomplete CPU, memory or disk reading has a null score and `unavailable` severity. |
+| `forecast`, `disk_rule_enabled` | The [forecast](../../docs/forecast.md) uses the saved local disk percentage threshold even when alerts are disabled. Only `forecast.status` of `forecast` includes a crossing date. |
+
+The evaluation endpoint returns a `Benchmark` cached per API process. Its `model` and `rules` results summarize the labeled `points`. The [evaluation guide](../../docs/evaluation.md) explains the test cases and how to reproduce the results. The replay uses fixed defaults and leaves user rules and incidents unchanged.
+
+## Incident management
 
 The API has two incident sources. `local` evaluates committed samples from this computer. `sandbox` generates synthetic readings for a single fictitious service. The browser's 24-server demo is independent of both sources.
 

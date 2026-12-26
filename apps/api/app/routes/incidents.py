@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 async def no_query(request: Request) -> None:
     if request.query_params:
-        raise HTTPException(422, "Incident controls accept no query parameters.")
+        raise HTTPException(422, "This operation accepts no query parameters.")
 
 
 async def no_body(request: Request) -> None:

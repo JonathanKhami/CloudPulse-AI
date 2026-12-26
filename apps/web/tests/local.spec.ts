@@ -32,7 +32,7 @@ async function mockHost(page: Page, age = 0) {
     historyCalls: 0,
   }
   await page.route('**/health', (route) =>
-    route.fulfill({ json: { status: 'ok', service: 'cloudpulse-api', version: '0.3.0' } }),
+    route.fulfill({ json: { status: 'ok', service: 'cloudpulse-api', version: '0.4.0' } }),
   )
   await page.route('**/api/v1/metrics?*', (route) => {
     fixture.historyCalls++
@@ -136,6 +136,8 @@ test('switching sources keeps the simulated fleet independent from real measurem
   await expect(page.getByRole('button', { name: 'Data source, Simulated data' })).toBeVisible()
   expect(feed.historyCalls).toBe(previous)
   await page.getByRole('button', { name: 'Data source, Simulated data' }).click()
+  // The real sampler keeps running in demo mode. A slow reload can outlive a frozen reading.
+  feed.current = sample(11)
   await page.getByRole('menuitem', { name: /Local host/ }).click()
   await expect(page.getByText('Safari')).toBeVisible()
   await expect(page.getByRole('button', { name: /Total servers/ })).toHaveCount(0)

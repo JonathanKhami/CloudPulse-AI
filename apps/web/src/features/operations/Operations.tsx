@@ -78,7 +78,7 @@ export function Operations({
         <div className="connection-note" role="alert">
           <TriangleAlert size={18} />
           <p>
-            Incident service unavailable. {data ? 'Showing the last saved view. ' : ''}Check the Phase 3
+            Incident service unavailable. {data ? 'Showing the last saved view. ' : ''}Check the local
             API. Retrying automatically.
           </p>
           <Button variant="ghost" size="sm" onClick={api.refresh}>

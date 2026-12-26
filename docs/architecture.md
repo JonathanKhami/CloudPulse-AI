@@ -1,10 +1,10 @@
-# How CloudPulse AI works in Phase 3
+# How CloudPulse AI works in Phase 4
 
 **Local host** measures the computer running FastAPI. Start it on your Mac to see your Mac's performance. **Simulated data** generates a separate fleet of 24 example servers in the browser. Both views use the same React charts. **Failure Simulator** is a third data path. FastAPI calculates synthetic readings for fictional services and uses the same alert logic that evaluates the local host.
 
 ## Start on a Mac
 
-From the unzipped project folder in Terminal, run `python3 scripts/dev.py --setup`. Open [the dashboard](http://127.0.0.1:3000) and leave Terminal running. The [launcher](../scripts/dev.py) installs the dependencies, applies Alembic database migrations and starts Vite and one FastAPI worker. On subsequent runs, use `python3 scripts/dev.py`. Add `--postgres` to use PostgreSQL with Docker Compose. The default SQLite database works without Docker. Each database keeps its own history.
+From the project folder in Terminal, run `python3 scripts/dev.py --setup`. Open [the dashboard](http://127.0.0.1:3000) and leave Terminal running. The [launcher](../scripts/dev.py) installs the dependencies, applies Alembic database migrations and starts Vite and one FastAPI worker. On subsequent runs, use `python3 scripts/dev.py`. Add `--postgres` to use PostgreSQL with Docker Compose. The default SQLite database works without Docker. Each database keeps its own history.
 
 ```mermaid
 flowchart TB
@@ -20,6 +20,9 @@ flowchart TB
     sampler -->|"Host and API metrics"| db[("SQLite or PostgreSQL")]
     sampler -->|"Latest process list"| ram["Memory only"]
     db -->|"History"| routes
+    db -->|"Committed readings and disk rule"| analysis["Anomaly scores and disk forecast"]
+    analysis -->|"On request"| routes
+    replay["Fixed labeled simulation"] -->|"Model and rule evaluation"| routes
     ram -->|"Current snapshot"| routes
     sampler -->|"New reading after database commit"| routes
     routes -->|"HTTP responses and WebSocket messages"| vite
@@ -33,10 +36,20 @@ The arrows follow data toward the dashboard. The browser starts the requests. [V
 ## Follow one real reading
 
 1. **Collect.** The [monitor](../apps/api/app/monitor.py) takes a sample at startup and every five seconds. The [collector](../apps/api/app/collector.py) reads CPU, memory, root disk usage, network counters and uptime. CPU and network rates need two observations, so a dash on startup is expected. Blocking work runs on background threads so the API can keep serving requests.
-2. **Measure the API.** [Middleware](../apps/api/app/middleware.py) counts completed CloudPulse HTTP requests, elapsed time and responses with status 400 or higher. The sample includes mean response time and error percentage. When there are no requests, both measurements are unavailable. Dashboard requests and health checks contribute to these figures. The API excludes WebSocket traffic and the sandbox control, incident and notification routes.
+2. **Measure the API.** [Middleware](../apps/api/app/middleware.py) counts completed CloudPulse HTTP requests, elapsed time and responses with status 400 or higher. The sample includes mean response time and error percentage. When there are no requests, both measurements are unavailable. Dashboard requests and health checks contribute to these figures. The API excludes WebSocket traffic, sandbox controls, sandbox incidents and notifications, and both anomaly routes.
 3. **Save.** [SQLAlchemy](../apps/api/app/storage.py) writes the sample and removes readings more than seven days older than the newest stored observation in one transaction. Cleanup runs on each write. If a write fails, the monitor skips publishing that reading and tries again on the next tick.
 4. **Load and stream.** [The local dashboard hook](../apps/web/src/hooks/useLocalFeed.ts) requests `GET /api/v1/metrics?host=local&window=1h` for the default chart window and opens `/api/v1/metrics/stream` for live updates. The WebSocket sends the latest fresh reading and new samples as they arrive. A separate `GET /api/v1/processes` retrieves the latest process list.
 5. **Reconcile and display.** [Zod schemas](../apps/web/src/data/local.ts) validate the responses. The browser keeps newer readings that arrive while history is loading, removes duplicate timestamps and sorts the results. [Recharts](../apps/web/src/features/overview/Metrics.tsx) displays the selected interval. A history request returns up to 360 observed points, including the endpoints. A short spike can fall between points in a long window.
+
+## How the local analysis works
+
+While the Local model view is open, the browser requests `GET /api/v1/anomalies/local` every five seconds. A synchronous FastAPI handler runs in a worker thread and reads up to the latest 1,000 raw local samples from the past 24 hours. The dashboard chart's time range has no effect on this request.
+
+1. **Fit a baseline.** Reserve the latest 120 readings for scoring, or as many as remain after the first 60 complete readings. Train the [Isolation Forest](../apps/api/app/detector.py) on up to 720 of the most recent earlier readings with CPU, memory and disk data. Constant features are excluded. Latency and error rate each need observations in at least half the training rows. The model fills missing optional values with training medians. If all usable measurements are constant, [the service](../apps/api/app/detection.py) retries with a later cutoff, reserving one reading for scoring.
+2. **Score later readings.** Keep the model and latest 120 points in memory. Each poll scores only new readings. After 240 observations beyond training, when the cached baseline falls outside the raw window, or after a restart, fit again and replay the recent readings. A point's score can change when its baseline changes.
+3. **Estimate disk growth.** Separately, `Store.history` supplies up to 360 readings over seven days. The process caches that history for up to 60 seconds and adds newer readings between refreshes. The [disk forecast](forecast.md) uses the threshold in the committed local rule even when the rule is disabled. Predictions and anomaly scores are advisory. Only incident rules open alerts.
+
+`GET /api/v1/anomalies/evaluation` compares the model and default rules on a [labeled synthetic replay](evaluation.md). The API caches this result per process. The replay leaves local measurements, user settings and incident history untouched.
 
 ## Follow an incident from a reading to an email preview
 
@@ -87,7 +100,7 @@ A dash means there are no qualifying incidents. The averages use the source's re
 | Close the browser or switch to the demo fleet | The sampler continues until you stop the API. Press Control+C in Terminal to stop both development servers. |
 | Lose the WebSocket | The browser retries with increasing delays up to 15 seconds and requests history again. Old readings are marked stale after about 15 seconds. |
 | See **API connected** | The [health probe](../apps/web/src/hooks/useHealth.ts) received a valid response from `/health`. It checks about every 30 seconds. Database availability and sample freshness have separate indicators. |
-| Restart CloudPulse | Host history, rules, incidents and the sandbox clock survive in the selected database. The process list starts fresh. |
+| Restart CloudPulse | Host history, rules, incidents and the sandbox clock survive in the selected database. The process list and analysis caches start fresh. |
 
 ## Privacy and scope
 
@@ -95,7 +108,7 @@ The process view displays short names, IDs, CPU use and resident memory for proc
 
 The API listens on loopback and checks the client, host and browser origin for telemetry and incident controls. Other programs on the same computer can still access the API and change alert rules. There is no account authentication yet. Use a trusted computer.
 
-With `--host 0.0.0.0`, the launcher serves the browser demo fleet. Vite forwards the health check and disables the proxy for telemetry, incident controls and the failure simulator. FastAPI still records its own machine locally. Opening a remote preview gives the browser no access to performance data from your Mac.
+With `--host 0.0.0.0`, the launcher serves the browser demo fleet. Vite forwards the health check and disables the proxy for telemetry, analysis, incident controls and the failure simulator. FastAPI still records its own machine locally. Opening a remote preview gives the browser no access to performance data from your Mac.
 
 ## Interview walkthrough
 
@@ -104,5 +117,6 @@ With `--host 0.0.0.0`, the launcher serves the browser demo fleet. Vite forwards
 3. Switch to **Simulated data** and choose **Staging**. [The browser simulation](../apps/web/src/data/telemetry.ts) generates repeatable readings from server IDs and timestamps. It averages host CPU, memory and latency and sums network rates. A real multi-host deployment would need to account for differences in host capacity and request counts.
 4. In the local app, open **Failure Simulator**. Choose **CPU spike**, `api-sandbox` and 15 seconds. With the default CPU rule, the first breach occurs at the start, detection at second 2 and expiry at second 15. Acknowledge the incident while it is active and follow its ID into the log explorer. Open the **Email** tab to see the opening and resolution previews. For this incident, time to detect is 2 seconds and time to resolve is 13 seconds. Other retained incidents can change the displayed means.
 5. Explain why this version uses one FastAPI worker. Each worker would start its own sampler and scenario clock and maintain its own HTTP counters. The lock that protects incident updates in SQLite also belongs to a single worker. A future deployment could move collection into a dedicated service and let multiple API workers read shared data.
+6. Compare false positives and missed faults in the [evaluation](evaluation.md). Explain why the app keeps rule-based alerts even when the anomaly model flags a reading earlier.
 
-The browser fleet still uses example incidents. The local and sandbox detectors use explicit rules. Phase 4 will explore how a learned model compares with those rules. See the [roadmap](../ROADMAP.md), [API reference](../apps/api/README.md) and [database guide](database.md).
+See the [roadmap](../ROADMAP.md), [API reference](../apps/api/README.md) and [database guide](database.md).

@@ -5,11 +5,12 @@ from fastapi import FastAPI
 
 from app import __version__
 from app.collector import Collector
+from app.detection import AnalysisService
 from app.incident_service import IncidentService
 from app.middleware import LocalTelemetry
 from app.monitor import Monitor
 from app.notifications import router as notification_router
-from app.routes import health, incidents, metrics
+from app.routes import anomalies, health, incidents, metrics
 from app.storage import Store
 
 
@@ -21,6 +22,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
             service = IncidentService(store)
             application.state.incidents = service
             await service.restore()
+            application.state.analysis = AnalysisService(store)
             monitor = Monitor(await asyncio.to_thread(Collector), store, service.observe)
             application.state.monitor = monitor
             await monitor.sample()
@@ -42,7 +44,8 @@ def create_app(database_url: str | None = None) -> FastAPI:
             "Read observations from the machine running this API. "
             "Subscribe at /api/v1/metrics/stream over WebSocket for live JSON samples. "
             "Manage local alerts or run isolated synthetic failures in the sandbox. "
-            "Sandbox readings are kept separate from host measurements."
+            "Review local anomaly scores or replay a separate labeled benchmark. "
+            "Synthetic readings are kept separate from host measurements."
         ),
         lifespan=lifespan,
     )
@@ -50,6 +53,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
     application.include_router(health.router)
     application.include_router(metrics.router, prefix="/api/v1")
     application.include_router(incidents.router, prefix="/api/v1")
+    application.include_router(anomalies.router, prefix="/api/v1")
     application.include_router(notification_router, prefix="/api/v1")
     return application
 

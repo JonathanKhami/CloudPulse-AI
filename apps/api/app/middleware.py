@@ -1,6 +1,6 @@
-"""Enforce local access and measure HTTP traffic outside sandbox routes.
+"""Enforce local access and measure HTTP traffic outside sandbox and analysis routes.
 
-Requests for simulated incidents, notifications and failures are excluded so
+Requests for analysis, simulated incidents, notifications and failures are excluded so
 a rejected scenario or an experimental burst cannot inflate local API errors.
 """
 
@@ -13,7 +13,9 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.monitor import Monitor
 
-SANDBOX_PATH = re.compile(r"/api/v1/(?:sandbox|incidents/sandbox|notifications/sandbox)(?:/|$)")
+EXCLUDED_PATH = re.compile(
+    r"/api/v1/(?:anomalies|sandbox|incidents/sandbox|notifications/sandbox)(?:/|$)"
+)
 LOOPBACK_HOST = re.compile(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?")
 
 
@@ -67,5 +69,5 @@ class LocalTelemetry:
         try:
             await self.app(scope, receive, observe)
         finally:
-            if not SANDBOX_PATH.match(scope["path"]):
+            if not EXCLUDED_PATH.match(scope["path"]):
                 monitor.traffic.record(status, 1000 * (time.perf_counter() - started))

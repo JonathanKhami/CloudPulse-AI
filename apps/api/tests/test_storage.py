@@ -10,6 +10,8 @@ import pytest
 import sqlalchemy as sa
 
 from app import storage
+from app.detection import AnalysisService
+from app.incident_engine import new_state
 from app.schemas import Sample
 from app.storage import MAX_POINTS, RETENTION, Store, database_url, migrate, samples
 
@@ -180,3 +182,26 @@ def test_incident_snapshot_survives_restart_and_failed_writes(store: Store, url:
         assert reopened.history("local", START, START + SECOND) == []
     finally:
         reopened.close()
+
+
+def test_analysis_reads_a_contiguous_tail_and_committed_disk_rule(store: Store):
+    rows = [
+        Sample(time=START + i * 5 * SECOND, cpu=10 + i % 20, memory=30, disk=64) for i in range(61)
+    ]
+    with store.engine.begin() as connection:
+        connection.execute(samples.insert(), [row.model_dump() for row in rows])
+    eastern = timezone(timedelta(hours=-5))
+    now = rows[-1].time
+    assert store.recent("local", START, now.astimezone(eastern), 3) == rows[-3:]
+
+    state = new_state()
+    state.local.rules = [
+        rule.model_copy(update={"threshold": 63.0}) if rule.metric == "disk" else rule
+        for rule in state.local.rules
+    ]
+    store.update_incidents(lambda _: (state.model_dump_json(), None))
+    result = AnalysisService(store).report(now)
+    assert result.forecast.status == "reached"
+    assert result.forecast.threshold == 63
+    assert result.train_end == rows[-2].time
+    assert result.points[0].time == now

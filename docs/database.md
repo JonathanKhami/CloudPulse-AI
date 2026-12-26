@@ -93,17 +93,17 @@ The PostgreSQL tests create and clean up isolated schemas, each with its own mig
 - If startup fails, check `docker compose logs --tail 50 db`. Use `docker compose config -q` for validation because the full configuration can print secrets.
 - Compose uses the database owner for this local development setup. A production deployment should separate migration credentials from the application's limited runtime role. The pinned image makes pgvector available for a future migration.
 
-## Transfer Phase 2 history
+## Transfer an earlier SQLite database
 
-The new ZIP extracts to a separate folder. For SQLite on a Mac, the following optional step copies your earlier measurements into a fresh Phase 3 directory. Stop both launchers first. Run this before starting Phase 3 for the first time. It leaves the original database in place and skips the copy if a destination already exists.
+After cloning the repository on a Mac, you can copy the previous SQLite database into the fresh project. Stop both launchers first. Run this once before starting the new copy. Adjust the old directory name if necessary. The command leaves the old database in place and skips the copy if a destination already exists.
 
 ```sh
-cd ~/Downloads/cloudpulse-ai-phase-3
-old="../cloudpulse-ai-phase-2/apps/api/.data/metrics.sqlite3"
+cd ~/Downloads/cloudpulse-ai-phase-4
+old="../cloudpulse-ai-phase-3/apps/api/.data/metrics.sqlite3"
 new="apps/api/.data/metrics.sqlite3"
 if [ -f "$old" ] && [ ! -e "$new" ]; then
   mkdir -p -m 700 apps/api/.data && sqlite3 -readonly "$old" ".backup '$new'"
 fi
 ```
 
-Start with `python3 scripts/dev.py --setup` as usual. The launcher applies migration 0002. Normal seven-day sample retention still applies. The SQLite command does not transfer PostgreSQL history, process snapshots or credentials. A PostgreSQL user upgrading in the same project directory can keep the existing password and Compose volume and apply the migrations with `python3 scripts/dev.py --setup --postgres`. Back up important data before upgrading.
+Start with `python3 scripts/dev.py --setup` as usual. The launcher applies any outstanding migrations. The local email archive stays in the earlier directory. Normal seven-day sample retention still applies. The SQLite command does not transfer PostgreSQL history, process snapshots or credentials. A PostgreSQL user upgrading in the same project directory can keep the existing password and Compose volume and apply the migrations with `python3 scripts/dev.py --setup --postgres`. Back up important data before upgrading.
