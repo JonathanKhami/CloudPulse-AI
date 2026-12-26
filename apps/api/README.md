@@ -1,0 +1,148 @@
+# CloudPulse API
+
+The API measures the computer running the Python process. It records one snapshot at startup and another every five seconds, even when no browser is open. Switching the dashboard to simulated data changes what the browser displays. To stop collection, stop the API with Ctrl+C.
+
+## Start locally
+
+For the complete dashboard, run `python3 scripts/dev.py --setup` from the repository root. The launcher installs the dependencies, runs the migrations and starts a single API worker alongside Vite. Add `--postgres` to use the local Docker Compose database. See the [project README](../../README.md) for the full setup.
+
+To run the API alone with Python 3.12 or 3.13, start in `apps/api`.
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+python -m alembic upgrade head
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8100 --no-proxy-headers --no-access-log --log-level warning
+```
+
+Keep a single worker. Each worker would otherwise run its own sampler, maintain separate request counts and write to the same database. Bind to loopback and leave proxy header trust off.
+
+By default the store is SQLite at `apps/api/.data/metrics.sqlite3`. For an existing Compose database, set `CLOUDPULSE_DB=postgres` in the root `.env` before migrating and starting the API. Process environment variables override `.env`. The two databases have separate histories. PostgreSQL connection errors leave that backend selected.
+
+## Explore the API
+
+[Swagger UI](http://127.0.0.1:8100/docs) offers interactive HTTP requests. It loads its UI assets from a CDN. The [OpenAPI schema](http://127.0.0.1:8100/openapi.json) and the following commands work offline once dependencies are installed.
+
+```sh
+curl -i http://127.0.0.1:8100/health
+curl -s 'http://127.0.0.1:8100/api/v1/metrics?host=local&window=15m'
+curl -i -X POST http://127.0.0.1:8100/api/v1/metrics
+curl -s http://127.0.0.1:8100/api/v1/processes
+```
+
+| Request | Success | Meaning |
+| --- | --- | --- |
+| `GET /health` | 200 | API liveness, service name and version. This probe does not check the database or sampler. |
+| `GET /api/v1/metrics` | 200 | History in chronological order, storage backend, sampling interval and platform. No readings yields an empty `samples` list. |
+| `POST /api/v1/metrics` | 201 | Capture, persist and broadcast a new local sample. Body and query must be empty. One manual capture per five seconds across all clients. |
+| `GET /api/v1/processes` | 200 | The latest in-memory process list and sample time. |
+| `WS /api/v1/metrics/stream` | 101 | A read-only feed of individual JSON samples. The first message is the most recent fresh sample. |
+
+### Query history
+
+`host` defaults to `local`. The current collector uses only this identifier. `window` accepts `15m`, `1h` (default), `6h`, `24h` or `7d`. You can set `end` to an earlier timestamp to move the window back. Setting `start` overrides the window length. Both bounds are inclusive. Use ISO 8601 timestamps with offsets, such as `2026-05-01T12:00:00Z`. The end must follow the start by at most seven days.
+
+Each successful write removes observations more than seven days older than the newest stored reading. History requests select at most 360 actual rows, retaining the first and last and sampling evenly by row count in between. A short spike can fall between selected points. No samples are invented to fill gaps.
+
+### Read a sample
+
+| Fields | Interpretation |
+| --- | --- |
+| `time`, `source`, `host` | UTC sample time and local identifiers. Only real host readings enter metric history. |
+| `cpu`, `memory`, `disk` | System busy CPU, memory in use and root filesystem usage, in percent. |
+| `memory_used_bytes`, `memory_total_bytes`, `disk_used_bytes`, `disk_total_bytes` | Memory used is total minus available. Filesystem percentages account for reserved space on some platforms. |
+| `inbound`, `outbound` | Received and transmitted megabits per second from counter changes, excluding the standard Linux and macOS loopback interfaces. Virtual interfaces may count the same traffic twice. |
+| `uptime_seconds` | Seconds since the host booted. |
+| `requests`, `latency`, `error_rate` | Completed HTTP request count, mean server response time in milliseconds and percentage with status 400 or greater since the prior collection attempt. Includes local dashboard polling and health checks. Excludes sandbox routes, WebSocket traffic and requests blocked before routing. |
+
+A null value means unavailable. CPU and network rates need two valid readings. During an interval with zero requests the API reports null for both latency and error rate. Manual captures create an extra interval and do not reset the automatic schedule.
+
+On supported POSIX systems the process endpoint reports accessible processes belonging to the current user. Each entry contains a PID, short name, CPU usage and resident memory in MiB. A process using two full logical cores can reach 200% CPU. Process names, PIDs and per-process readings stay in memory. Process arguments, environment variables and file contents are outside the collection scope.
+
+## Phase 3 incident management
+
+The API has two incident sources. `local` evaluates committed samples from this computer. `sandbox` generates synthetic readings for a single fictitious service. The browser's 24-server demo is independent of both sources.
+
+All paths below begin with `/api/v1`. Incident and sandbox routes return HTTP 200 with the updated report for the requested source. They reject query parameters. The only routes that take JSON bodies are the rule update and simulation start.
+
+| Request | Purpose |
+| --- | --- |
+| `GET /incidents/{source}` | Read rules, incidents, event logs, timing averages and sandbox activity. |
+| `PUT /incidents/{source}/rules` | Replace one metric's rule, including its enabled state and severity. |
+| `POST /incidents/{source}/{incident_id}/acknowledge` | Record when someone acknowledged an open incident. Send an empty body. |
+| `POST /sandbox/start` | Start one simulated failure with a fixed duration. |
+| `POST /sandbox/stop` | End the active run early and resolve any associated incident. Send an empty body. |
+| `GET /notifications/{source}` | List up to 30 archived email previews for this source, newest first. |
+| `GET /notifications/{source}/{id}` | Download an email by the preview's archive ID as a `.eml` file. |
+
+### Try a timed failure
+
+Use a second Terminal while the API is running. This example saves a sandbox CPU rule and starts a 15-second simulation. It leaves local thresholds unchanged.
+
+```sh
+api=http://127.0.0.1:8100/api/v1
+curl -fsS -X PUT "$api/incidents/sandbox/rules" \
+  -H 'Content-Type: application/json' \
+  -d '{"metric":"cpu","threshold":90,"consecutive":2,"severity":"warning","enabled":true}'
+curl -fsS -X POST "$api/sandbox/start" \
+  -H 'Content-Type: application/json' \
+  -d '{"metric":"cpu","service":"worker-sandbox","duration_seconds":15}'
+sleep 3
+curl -fsS "$api/incidents/sandbox" | python3 -m json.tool
+```
+
+The first synthetic reading happens immediately. The next reading follows two seconds later. Two consecutive breaches open one incident. In a fresh database this is `SIM-0001`. While it is open, replace the ID below with the one returned in your report.
+
+```sh
+curl -fsS -X POST "$api/incidents/sandbox/SIM-0001/acknowledge"
+```
+
+Wait for expiry, or end the run early with `curl -fsS -X POST "$api/sandbox/stop"`. Inspect the stored timeline and the opening and resolution emails.
+
+```sh
+curl -fsS "$api/incidents/sandbox" | python3 -m json.tool
+curl -fsS "$api/notifications/sandbox" | python3 -m json.tool
+```
+
+Only `api-sandbox`, `worker-sandbox` and `db-sandbox` are valid services. Allowed durations are 15, 30, 60 and 120 seconds. The simulator calculates numbers in memory. It accepts no hostnames, URLs, process IDs or commands. It never sends synthetic readings into `metric_samples` or the local WebSocket. Requests under `/sandbox`, `/incidents/sandbox` and `/notifications/sandbox` are also excluded from local HTTP counters.
+
+### Interpret a report
+
+- **Rules** use `cpu`, `memory`, `latency` or `error_rate`. The local source adds `disk` and the sandbox adds `availability`. Percentage thresholds range from 1 to 100 and latency thresholds from 1 to 5000 ms. A reading at or above the threshold counts as a breach. Availability is a special case with a fixed threshold of zero, breached during an outage.
+- **Detection** requires `consecutive` readings from 1 to 5, with a default of 2. Select `warning` or `critical` severity and a Boolean `enabled` flag. Missing values, a gap of at least ten seconds between local samples or a changed rule reset the pending count. A missing measurement cannot resolve an incident.
+- **Incidents** move from `open` to optional `acknowledged` and then `resolved`. A continuing breach keeps one incident open. A normal reading, disabling the rule or ending its simulation resolves it. IDs begin with `LOC-` or `SIM-` according to source.
+- **Timings** use UTC timestamps. `mttd_seconds` averages `detected_at - started_at` over retained incidents. `mttr_seconds` averages `resolved_at - detected_at` over resolved incidents. An empty population returns null. In a fresh sandbox the example above yields 2 seconds to detection and 13 seconds to resolution if it expires automatically.
+- **History** includes up to 100 incidents and 500 logs per source, newest first. Filter `logs` by `service`, `level`, `time` or `incident_id` in the client. The sandbox report includes the current `run`, most recent completed `last_run` and chronological `readings` for the current or most recent run. The original scheduled deadline is `ends_at`. Check the final log and recovery reading for an early stop.
+
+### Persistence and notifications
+
+Alembic revision `0002` adds one `incident_state` row to the selected database. Its bounded JSON snapshot holds both sources' rules, pending counts, incident history, logs and sandbox progress. The service serializes changes and commits each transaction before publishing email notifications. A restart advances a saved run according to its original deadline, even if the dashboard stayed closed. Host measurements retain their separate seven-day cleanup policy.
+
+Opening or resolving an incident creates a local email preview under `apps/api/.data/outbox`. This directory is independent of database selection. Changing databases can leave previews from earlier sessions visible. The fixed address is `oncall@example.test`. Optional SMTP delivery supports only a local test inbox on loopback. See the [notification guide](../../docs/notifications.md) for configuration and limitations. A notification failure leaves the incident intact.
+
+Read [the alert engine](app/incident_engine.py) for the timed state transitions, [the service](app/incident_service.py) for transaction and clock handling, and [the HTTP routes](app/routes/incidents.py) for the request contracts. See the [integration tests](tests/test_incident_api.py) for restart, concurrency, isolation and error cases.
+
+## Failures and privacy
+
+- The API requires a loopback peer and local Host for all protected routes. If present, the browser Origin must match the scheme, host and port. The health probe is exempt. Requests that fail these checks receive 403. There is no user authentication. Other programs on the same computer can still read data and operate the API. Keep it on a trusted local machine.
+- HTTP 422 signals invalid input. HTTP 409 means a valid action cannot be completed in the current state, such as starting a second simulation. Reload the report before retrying. HTTP 429 includes `Retry-After` in seconds.
+- Failed writes never reach the stream. The sampler logs an error type, skips that observation and retries at the next tick. An unavailable history store, incident store or failed manual capture returns HTTP 503. Alert processing runs after the local sample commits, so alert failures leave saved measurements available.
+- A process snapshot expires after 15 seconds. HTTP 503 indicates that no fresh snapshot exists. Stored history can still include past readings.
+- A stale stream closes with code 1013. Reconnect with backoff and refresh history to recover missed observations. Slow readers may skip updates. Sending data to this feed closes it with code 1008.
+
+## Verify and maintain
+
+From the activated environment in `apps/api`, run the following checks.
+
+```sh
+python -m pytest
+ruff check .
+ruff format --check .
+```
+
+Tests run the migrations against temporary SQLite files. They exercise real HTTP and WebSocket handlers in memory, with separate tests for counter arithmetic and failed samples. To repeat storage tests against the configured local Compose database, use `CLOUDPULSE_TEST_POSTGRES=1 python -m pytest tests/test_storage.py`. This creates and removes temporary PostgreSQL schemas and requires schema creation permission.
+
+Read `app/main.py` for startup and shutdown, `app/monitor.py` for the sampling loop and `app/middleware.py` for request timing. `app/collector.py` reads the OS, `app/storage.py` handles database work and `app/schemas.py` defines their shared types. Blocking collection and database calls run on worker threads so WebSockets can continue serving readers.
+
+Direct dependencies are in `pyproject.toml`. To update the pinned pip requirements, use the `uv pip compile` commands in their headers, starting with `requirements.txt` followed by `requirements-dev.txt`. Normal setup only requires pip.

@@ -1,0 +1,109 @@
+# Local metrics and incident storage
+
+FastAPI stores local measurements in one table and incident state in another. The incident snapshot separates real host events from synthetic sandbox events. The browser-only fleet of 24 example servers stays outside both tables. Switching between SQLite and PostgreSQL selects a different history. The launcher leaves the other database intact.
+
+## Choose a database
+
+Run one of these options from the repository root. Use Python 3.12 or newer and Node.js 24. On Windows, replace `python3` with `py -3.12`.
+
+| Option | First run | Subsequent runs | Where data lives |
+| --- | --- | --- | --- |
+| SQLite | `python3 scripts/dev.py --setup` | `python3 scripts/dev.py` | `apps/api/.data/metrics.sqlite3` |
+| PostgreSQL 17 | `python3 scripts/dev.py --setup --postgres` | `python3 scripts/dev.py --postgres` | Compose volume `postgres_data` |
+
+SQLite needs no Docker installation. PostgreSQL requires Docker with the Compose v2 plugin. Both paths apply Alembic migrations before starting the API. Keep the database file, Docker volume and credentials private.
+
+For PostgreSQL, the launcher generates a random password in a new root `.env` when no password or file exists. If you copied `.env.example`, supply a random `POSTGRES_PASSWORD` yourself. The default database is `cloudpulse`, the local development owner is `cloudpulse_owner` and the published port is `127.0.0.1:5432`. To resolve a port conflict, add `POSTGRES_PORT=5433` to `.env` and start again. The application and Compose both use this setting.
+
+The `--postgres` flag starts the database and sets `CLOUDPULSE_DB=postgres` for that launch. For commands outside the launcher, set the same variable in your shell or root `.env`. Shell values take precedence. The default is `sqlite`. An unavailable PostgreSQL service produces an error so that an unexpected empty history cannot mask a connection problem.
+
+## Verify the setup
+
+Open [the history endpoint](http://127.0.0.1:8100/api/v1/metrics) on the API machine. Check the `backend` field and note the first `time` under `samples`. Stop the launcher with Ctrl+C, start it again with the same database and reload. The original timestamp should still appear alongside newer observations within the selected window.
+
+For PostgreSQL, use these commands from the root to check the configuration and service.
+
+```sh
+docker compose config -q
+docker compose ps
+```
+
+The `db` container should show `healthy`. Its health check authenticates over TCP and runs `SELECT 1`. To inspect the latest stored timestamps using the container's bundled client, run the following command in a POSIX shell.
+
+```sh
+docker compose exec -T db sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT host, source, time FROM metric_samples ORDER BY time DESC LIMIT 5;"'
+```
+
+## Host measurement history
+
+- One row in `metric_samples` represents an observation. The primary key combines host and time. A second index on time supports cleanup across hosts.
+- The API stores timestamps in UTC. The table names each unit in its column, including percentages, bytes, seconds, milliseconds and megabits per second. A missing reading stays SQL `NULL`. Process names, PIDs and command lines never enter this table.
+- The database rejects duplicate timestamps for a host, simulated sources and invalid values such as CPU utilization over 100%. Each write and its cleanup run in one transaction. The oldest retained timestamp is seven days before the newest observation, inclusive. Cleanup runs on writes, so data can remain on disk longer while the API is stopped.
+- The history endpoint filters by host and inclusive time bounds. When a range contains more than 360 observations, SQL `ntile` divides the time-ordered rows into 360 groups of similar size. The query keeps the first observation of the first group and the last of each remaining group. Every returned point is a recorded sample. A short spike can fall between selected points. Zoom in to inspect smaller intervals.
+
+## Incident state and retention
+
+[Migration 0002](../apps/api/migrations/versions/0002_incident_state.py) adds `incident_state` alongside the original `metric_samples` table. It creates a single row with `id = 1`. On first use, the service initializes the empty snapshot with default rules. The [storage layer](../apps/api/app/storage.py) stores a bounded JSON document in the `snapshot` text column. Pydantic validates it when loading the state.
+
+The document has separate `local` and `sandbox` sections. Each holds rules, pending counts, incident IDs, timestamps and event history. The sandbox also stores its scenario, deadline and trace. Starting another run replaces the trace and preserves the incident history within the limits below.
+
+| Data | Storage and retention |
+| --- | --- |
+| Host and API measurements | Seven days relative to the latest written observation, cleaned up on writes |
+| Incidents | Up to 100 per source. The oldest resolved record is removed first so active incidents survive. |
+| CloudPulse event logs | The latest 500 entries per source, independent of the incident limit |
+| Sandbox trace | Current or most recent run, up to 60 fault readings and one recovery reading |
+| Process names, IDs and process usage | Current snapshot in memory. The process endpoint rejects stale snapshots after 15 seconds. |
+| Email previews | Up to 30 `.eml` files per source in `apps/api/.data/outbox`, outside the database |
+
+The seven-day cleanup applies only to host measurements. An incident can outlive its original measurement. The timing averages use the incident timestamps retained for each source. Switching databases changes those records. Email previews share the same project outbox across both database choices.
+
+## What a transaction protects
+
+The [incident service](../apps/api/app/incident_service.py) takes a lock, reads the snapshot, applies a change and commits the updated state as one transaction. PostgreSQL additionally locks the row with `SELECT FOR UPDATE`. SQLite relies on the service lock in the one API worker. This design keeps restarts simple for a single host. A larger deployment would benefit from separate indexed tables for incidents and log events so a status change would not require rewriting a whole snapshot.
+
+The host measurement commits first. A failure during alert evaluation leaves that measurement in history and can cause a missed alert. After the incident transaction commits, the API attempts to save an email preview for each opening and resolution. The default is local files only. Set the process environment variable `CLOUDPULSE_SMTP_PORT` to the port of a test inbox on `127.0.0.1` to receive a copy there. Email delivery is best effort. Keep the database, previews and downloaded copies private.
+
+To check persistence, start a short scenario in **Failure Simulator** and note the `SIM-` incident ID after detection. Restart the API using the same database, then inspect [the sandbox report](http://127.0.0.1:8100/api/v1/incidents/sandbox) and [the local report](http://127.0.0.1:8100/api/v1/incidents/local). The synthetic incident belongs only to the sandbox. Its original expiry still applies even if the browser was closed or the API was stopped at the deadline.
+
+## Migrations and automated checks
+
+After setup, run these commands from `apps/api`. On Windows, replace `.venv/bin/python` with `.venv\Scripts\python.exe`. Set `CLOUDPULSE_DB=postgres` first if you want to inspect PostgreSQL instead of the default SQLite file.
+
+```sh
+.venv/bin/python -m alembic upgrade head
+.venv/bin/python -m alembic current
+.venv/bin/python -m alembic check
+.venv/bin/python -m pytest tests/test_storage.py tests/test_incident_engine.py tests/test_incident_api.py tests/test_notifications.py
+```
+
+The storage tests use temporary SQLite files. To run them against both engines, start the local Compose database and run the following command from `apps/api`.
+
+```sh
+CLOUDPULSE_TEST_POSTGRES=1 .venv/bin/python -m pytest tests/test_storage.py
+```
+
+The PostgreSQL tests create and clean up isolated schemas, each with its own migration history. They exercise real SQL, constraints, restart persistence, host filters, time zones, retention, downsampling and rollback of failed incident updates.
+
+## Operations and limitations
+
+- The local API has no user authentication. Other programs on this computer can access incident history, previews and rule controls. Use a trusted computer.
+- Stop the launcher first. Then `docker compose down` from the project root removes the container and retains the data volume.
+- A password in `.env` initializes an empty PostgreSQL volume. Editing that file alone cannot change the password in an existing volume. Keep your original file or deliberately rotate the database password before changing it.
+- If startup fails, check `docker compose logs --tail 50 db`. Use `docker compose config -q` for validation because the full configuration can print secrets.
+- Compose uses the database owner for this local development setup. A production deployment should separate migration credentials from the application's limited runtime role. The pinned image makes pgvector available for a future migration.
+
+## Transfer Phase 2 history
+
+The new ZIP extracts to a separate folder. For SQLite on a Mac, the following optional step copies your earlier measurements into a fresh Phase 3 directory. Stop both launchers first. Run this before starting Phase 3 for the first time. It leaves the original database in place and skips the copy if a destination already exists.
+
+```sh
+cd ~/Downloads/cloudpulse-ai-phase-3
+old="../cloudpulse-ai-phase-2/apps/api/.data/metrics.sqlite3"
+new="apps/api/.data/metrics.sqlite3"
+if [ -f "$old" ] && [ ! -e "$new" ]; then
+  mkdir -p -m 700 apps/api/.data && sqlite3 -readonly "$old" ".backup '$new'"
+fi
+```
+
+Start with `python3 scripts/dev.py --setup` as usual. The launcher applies migration 0002. Normal seven-day sample retention still applies. The SQLite command does not transfer PostgreSQL history, process snapshots or credentials. A PostgreSQL user upgrading in the same project directory can keep the existing password and Compose volume and apply the migrations with `python3 scripts/dev.py --setup --postgres`. Back up important data before upgrading.

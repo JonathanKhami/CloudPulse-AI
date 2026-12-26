@@ -1,0 +1,57 @@
+import asyncio
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from app import __version__
+from app.collector import Collector
+from app.incident_service import IncidentService
+from app.middleware import LocalTelemetry
+from app.monitor import Monitor
+from app.notifications import router as notification_router
+from app.routes import health, incidents, metrics
+from app.storage import Store
+
+
+def create_app(database_url: str | None = None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(application: FastAPI):
+        store = await asyncio.to_thread(Store, database_url)
+        try:
+            service = IncidentService(store)
+            application.state.incidents = service
+            await service.restore()
+            monitor = Monitor(await asyncio.to_thread(Collector), store, service.observe)
+            application.state.monitor = monitor
+            await monitor.sample()
+            async with asyncio.TaskGroup() as tasks:
+                tasks.create_task(monitor.run())
+                tasks.create_task(service.run())
+                try:
+                    yield
+                finally:
+                    monitor.stop()
+                    service.stop()
+        finally:
+            await asyncio.to_thread(store.close)
+
+    application = FastAPI(
+        title="CloudPulse AI",
+        version=__version__,
+        description=(
+            "Read observations from the machine running this API. "
+            "Subscribe at /api/v1/metrics/stream over WebSocket for live JSON samples. "
+            "Manage local alerts or run isolated synthetic failures in the sandbox. "
+            "Sandbox readings are kept separate from host measurements."
+        ),
+        lifespan=lifespan,
+    )
+    application.add_middleware(LocalTelemetry)
+    application.include_router(health.router)
+    application.include_router(metrics.router, prefix="/api/v1")
+    application.include_router(incidents.router, prefix="/api/v1")
+    application.include_router(notification_router, prefix="/api/v1")
+    return application
+
+
+app = create_app()
