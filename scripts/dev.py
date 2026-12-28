@@ -1,13 +1,17 @@
 """Start the local API and dashboard together. Stop both with Ctrl+C."""
 
 import argparse
+import json
 import os
 import secrets
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
+import webbrowser
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,6 +19,43 @@ API = ROOT / "apps" / "api"
 WEB = ROOT / "apps" / "web"
 WINDOWS = os.name == "nt"
 PYTHON = API / ".venv" / ("Scripts/python.exe" if WINDOWS else "bin/python")
+
+
+def check_port(service: str, host: str, port: int) -> None:
+    """Catch an older running copy before setup, migrations or printing links."""
+    with socket.socket() as sock:
+        if not WINDOWS:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            sock.bind((host, port))
+            sock.listen()
+        except OSError as error:
+            sys.exit(
+                f"Cannot start the {service} on port {port} ({error.strerror}). "
+                "If CloudPulse is already running, press Ctrl+C in its Terminal and retry, "
+                "or choose different ports with --port and --api-port."
+            )
+
+
+def assistant_ready(port: int) -> bool:
+    """Check the built-in example without accessing local incidents or a model."""
+    connection = HTTPConnection("127.0.0.1", port, timeout=1)
+    try:
+        connection.request("GET", "/api/v1/assistant/example/incidents")
+        response = connection.getresponse()
+        if response.status != 200:
+            return False
+        data = json.loads(response.read(65536))
+        if not isinstance(data, dict) or data.get("source") != "example":
+            return False
+        incidents = data.get("incidents")
+        return isinstance(incidents, list) and any(
+            isinstance(item, dict) and item.get("id") for item in incidents
+        )
+    except (HTTPException, OSError, ValueError):
+        return False
+    finally:
+        connection.close()
 
 
 def stop(process: subprocess.Popen) -> None:
@@ -78,6 +119,11 @@ def main() -> int:
     )
     parser.add_argument("--setup", action="store_true", help="Install dependencies before starting")
     parser.add_argument(
+        "--open-assistant",
+        action="store_true",
+        help="Open AI Assistant in your browser after the example is available",
+    )
+    parser.add_argument(
         "--postgres",
         action="store_true",
         help="Start and use local PostgreSQL via Compose",
@@ -90,6 +136,12 @@ def main() -> int:
         or args.port == args.api_port
     ):
         parser.error("Select two different port numbers between 1 and 65535.")
+    if args.open_assistant and (args.host != "127.0.0.1" or os.getenv("CLOUDPULSE_PREVIEW") == "1"):
+        parser.error("--open-assistant requires a local dashboard. Omit --host 0.0.0.0.")
+    version = json.loads((WEB / "package.json").read_text(encoding="utf-8"))["version"]
+    print(f"CloudPulse AI v{version} · {ROOT}", flush=True)
+    check_port("dashboard", args.host, args.port)
+    check_port("API", "127.0.0.1", args.api_port)
     os.environ["CLOUDPULSE_API_PORT"] = str(args.api_port)
 
     npm = shutil.which("npm.cmd" if WINDOWS else "npm")
@@ -121,7 +173,7 @@ def main() -> int:
     if args.host == "0.0.0.0":
         os.environ["CLOUDPULSE_PREVIEW"] = "1"
     subprocess.run([PYTHON, "-m", "alembic", "upgrade", "head"], cwd=API, check=True)
-    print(f"CloudPulse AI · http://127.0.0.1:{args.port} · Stop with Ctrl+C", flush=True)
+    print("Starting CloudPulse AI · Stop with Ctrl+C", flush=True)
     print(
         "The API records local system metrics while running. Process lists stay in memory.",
         flush=True,
@@ -160,6 +212,8 @@ def main() -> int:
                 start_new_session=not WINDOWS,
                 creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if WINDOWS else 0,
             )
+        deadline = time.monotonic() + 60
+        opening = args.open_assistant
         while True:
             for name, process in processes.items():
                 if (code := process.poll()) is not None:
@@ -168,6 +222,20 @@ def main() -> int:
                         file=sys.stderr,
                     )
                     return code
+            if opening:
+                if assistant_ready(args.api_port) and assistant_ready(args.port):
+                    url = f"http://127.0.0.1:{args.port}/#assistant"
+                    print(f"AI Assistant ready · {url}", flush=True)
+                    opening = False
+                    try:
+                        opened = webbrowser.open_new_tab(url)
+                    except (webbrowser.Error, OSError):
+                        opened = False
+                    if not opened:
+                        print("Open the link above in your browser.", flush=True)
+                elif time.monotonic() >= deadline:
+                    print("AI Assistant did not respond within 60 seconds. Check the logs above.")
+                    opening = False
             time.sleep(0.25)
     except KeyboardInterrupt:
         print("\nStopping CloudPulse AI…")

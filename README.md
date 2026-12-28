@@ -10,24 +10,24 @@ The React dashboard and FastAPI backend run locally with SQLite. The incident en
 
 ## Run it on your Mac
 
-Use Node.js 24 with npm, Python 3.12 or 3.13 and Git. If CloudPulse is running, press **Ctrl+C** in its Terminal window first.
+Use Node.js 24 with npm, Python 3.12 or 3.13 and Git. If CloudPulse is running, press **Ctrl+C** in its Terminal window first. Wait for the `%` prompt before pasting commands. You can also press **⌘T** to open a new Terminal tab.
 
 **Updating your Phase 4 Git clone** keeps the same SQLite history and settings. The directory name can stay the same.
 
 ```sh
-cd ~/Downloads/cloudpulse-ai-phase-4 && git pull --ff-only && python3 scripts/dev.py
+cd ~/Downloads/cloudpulse-ai-phase-4 && git pull --ff-only && python3 scripts/dev.py --open-assistant
 ```
 
 **For a fresh install**, run these commands instead.
 
 ```sh
-cd ~/Downloads
-git clone https://github.com/JonathanKhami/CloudPulse-AI.git cloudpulse-ai-phase-5
-cd cloudpulse-ai-phase-5
-python3 scripts/dev.py --setup
+cd ~/Downloads &&
+git clone https://github.com/JonathanKhami/CloudPulse-AI.git cloudpulse-ai-phase-5 &&
+cd cloudpulse-ai-phase-5 &&
+python3 scripts/dev.py --setup --open-assistant
 ```
 
-Setup installs the pinned packages, creates a Python virtual environment and applies database migrations. Keep Terminal open. When Vite is ready, open [http://127.0.0.1:3000](http://127.0.0.1:3000). Allow five seconds for the first CPU reading.
+Setup installs the pinned packages, creates a Python virtual environment and applies database migrations. Keep Terminal open. With `--open-assistant`, the launcher checks that the example is available through the dashboard and opens [AI Assistant](http://127.0.0.1:3000/#assistant). Without that flag, open [Overview](http://127.0.0.1:3000) yourself. Allow five seconds for the first CPU reading.
 
 A fresh copy starts with an empty history. Your previous folder stays intact. To bring over an existing SQLite database, follow the [optional transfer instructions](docs/database.md#transfer-an-earlier-sqlite-database) **before** the first launch. For a checkout in another folder, run the update commands there. Use `--setup` to install missing dependencies.
 
@@ -38,6 +38,21 @@ python3 scripts/dev.py
 ```
 
 The same commands work from the project root on Linux with Python venv support. In Windows PowerShell use `py -3.13` in place of `python3`. The read-only process list requires macOS or Linux.
+
+### If AI Assistant still says “Planned for Phase 5”
+
+That screen belongs to the older dashboard. An old tab or a server running from a previous download can keep showing it. The assistant example works without Ollama.
+
+To try a separate copy without changing the previous folder or its history, open a new Terminal tab and run the following once. The new copy has its own empty history.
+
+```sh
+cd ~/Downloads &&
+git clone --branch main https://github.com/JonathanKhami/CloudPulse-AI.git CloudPulse-Assistant &&
+cd CloudPulse-Assistant &&
+python3 scripts/dev.py --setup --port 3005 --api-port 8105 --open-assistant
+```
+
+Wait for **AI Assistant ready** in Terminal. Open [the assistant on port 3005](http://127.0.0.1:3005/#assistant) if the browser didn't open automatically. Look for **Example → Service outage** and **Timeline**. To restart this copy later, run `cd ~/Downloads/CloudPulse-Assistant && python3 scripts/dev.py --port 3005 --api-port 8105 --open-assistant`.
 
 ## Investigate a service outage
 
