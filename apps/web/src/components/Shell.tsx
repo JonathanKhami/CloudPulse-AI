@@ -99,7 +99,7 @@ function Sidebar({
       {!collapsed && (
         <>
           {health}
-          <small>v0.4.0</small>
+          <small>v0.5.0</small>
         </>
       )}
     </span>
@@ -435,12 +435,17 @@ export function Shell({
       {help && (
         <Modal
           title="Dashboard guide"
-          description="CloudPulse AI · Phase 4"
+          description="CloudPulse AI · Phase 5"
           onClose={() => setHelp(false)}
         >
           <section className="space-y-3 text-sm leading-relaxed text-muted-foreground">
             {localAllowed && (
               <>
+                <h2>AI Assistant</h2>
+                <p>
+                  Choose an example, a sandbox run or a local incident. Select a numbered citation to see
+                  the supporting record. Only the optional AI draft uses a local model.
+                </p>
                 <h2>Anomaly Detection</h2>
                 <p>
                   The local model needs 60 earlier readings to learn a baseline. Choose Evaluation to

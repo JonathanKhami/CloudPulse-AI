@@ -1,6 +1,6 @@
 # CloudPulse AI roadmap
 
-**Phases 1–4 are complete.** Phases 5–8 are planned.
+**Phases 1–5 are complete.** Phases 6–8 are planned.
 
 Each section lists the checks that show a phase is complete. Keep simulated and observed data distinguishable throughout the project. Report measurements only when someone can reproduce them.
 
@@ -41,6 +41,8 @@ Follow the [dashboard walkthrough](README.md#compare-anomaly-detection-with-aler
 - Forecast when disk usage may reach a configured threshold. Check predictions against later observations and withhold estimates when the trend is too uncertain.
 
 ## Phase 5 · AI troubleshooting assistant and retrieval-augmented generation (RAG)
+
+Use the [worked example](docs/assistant.md#try-a-known-incident) to verify citations. The assistant supports an optional local language model and in-memory retrieval on SQLite. Run the [PostgreSQL tests](docs/database.md) to exercise pgvector.
 
 - Index approved logs, incident history and documentation with pgvector. Verify that a known incident retrieves the relevant passages.
 - Use a backend LLM API to draft an incident report with a timeline, impact, likely root causes and troubleshooting steps. Distinguish observations from hypotheses and link each finding to supporting evidence.

@@ -1,3 +1,4 @@
+import { AssistantPanel } from '@/features/assistant/Panel'
 import { AnomalyPanel } from '@/features/anomalies/Panel'
 import { Operations, FailureSimulator } from '@/features/operations/Operations'
 import { useReport } from '@/features/operations/useReport'
@@ -198,6 +199,7 @@ export default function LocalDashboard({ page, go: visit, changeSource }: Dashbo
         </>
       )}
       {page === 'incidents' && <Operations api={incidents} launch={() => go('simulator')} />}
+      {page === 'assistant' && <AssistantPanel local={true} />}
       {page === 'anomalies' && <AnomalyPanel local />}
       {page === 'simulator' && <FailureSimulator />}
       {page === 'settings' && (

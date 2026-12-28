@@ -27,7 +27,7 @@ export type Scenario = (typeof scenarios)[number]
 export type Service = (typeof services)[number]
 export type Metric = keyof typeof signals
 export type Source = 'local' | 'sandbox'
-const metric = z.enum([...scenarios, 'disk'])
+export const metric = z.enum([...scenarios, 'disk'])
 const timestamp = z.iso.datetime({ offset: true })
 const severity = z.enum(['warning', 'critical'])
 const rule = z.object({
@@ -37,7 +37,7 @@ const rule = z.object({
   severity,
   enabled: z.boolean(),
 })
-const incident = z.object({
+export const incident = z.object({
   id: z.string(),
   service: z.string(),
   metric,

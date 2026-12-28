@@ -1,27 +1,35 @@
 # CloudPulse AI
 
-CloudPulse AI monitors a computer, opens incidents for sustained problems and highlights unusual combinations of metrics. Use the dashboard to inspect a live reading or compare two detection methods on the same labeled simulation.
+CloudPulse AI monitors one computer, detects sustained performance problems and explains incidents with citations. Explore a live host or replay an outage safely on a fictional service.
 
-**Phase 4 · Anomaly detection and disk forecasting**
+**Phase 5 · Read-only troubleshooting assistant**
 
-Run the React dashboard, FastAPI service and SQLite database locally with no cloud account, paid keys or Docker. A configurable rules engine handles alerts. A scikit-learn Isolation Forest supplies a second signal for investigating unusual activity.
+The React dashboard and FastAPI backend run locally with SQLite. The incident engine evaluates configurable rules, Isolation Forest highlights unusual readings, and the assistant retrieves evidence for an incident report. PostgreSQL with pgvector and a local language model are optional. The default setup needs no Docker, cloud account or paid API key.
 
-[Architecture and interview walkthrough](docs/architecture.md) · [API reference](apps/api/README.md) · [Model evaluation](docs/evaluation.md) · [Disk forecast](docs/forecast.md) · [Database guide](docs/database.md) · [Email previews](docs/notifications.md) · [Eight-phase roadmap](ROADMAP.md)
+[Architecture and interview walkthrough](docs/architecture.md) · [API reference](apps/api/README.md) · [Assistant guide](docs/assistant.md) · [Model evaluation](docs/evaluation.md) · [Disk forecast](docs/forecast.md) · [Database guide](docs/database.md) · [Email previews](docs/notifications.md) · [Eight-phase roadmap](ROADMAP.md)
 
 ## Run it on your Mac
 
-Use Node.js 24 with npm, Python 3.12 or 3.13 and Git. If CloudPulse is running, press **Ctrl+C** in its Terminal window first. To install a fresh copy, open Terminal and run the following commands.
+Use Node.js 24 with npm, Python 3.12 or 3.13 and Git. If CloudPulse is running, press **Ctrl+C** in its Terminal window first.
+
+**Updating your Phase 4 Git clone** keeps the same SQLite history and settings. The directory name can stay the same.
+
+```sh
+cd ~/Downloads/cloudpulse-ai-phase-4 && git pull --ff-only && python3 scripts/dev.py
+```
+
+**For a fresh install**, run these commands instead.
 
 ```sh
 cd ~/Downloads
-git clone https://github.com/JonathanKhami/CloudPulse-AI.git cloudpulse-ai-phase-4
-cd cloudpulse-ai-phase-4
+git clone https://github.com/JonathanKhami/CloudPulse-AI.git cloudpulse-ai-phase-5
+cd cloudpulse-ai-phase-5
 python3 scripts/dev.py --setup
 ```
 
 Setup installs the pinned packages, creates a Python virtual environment and applies database migrations. Keep Terminal open. When Vite is ready, open [http://127.0.0.1:3000](http://127.0.0.1:3000). Allow five seconds for the first CPU reading.
 
-A fresh copy starts with an empty history. Your previous folder stays intact. To bring over an existing SQLite database, follow the [optional transfer instructions](docs/database.md#transfer-an-earlier-sqlite-database) **before** the first launch. If you already cloned the repository with Git, you can update that checkout with `git pull --ff-only` and run `python3 scripts/dev.py --setup` there to keep using its database.
+A fresh copy starts with an empty history. Your previous folder stays intact. To bring over an existing SQLite database, follow the [optional transfer instructions](docs/database.md#transfer-an-earlier-sqlite-database) **before** the first launch. For a checkout in another folder, run the update commands there. Use `--setup` to install missing dependencies.
 
 Press **Ctrl+C** in Terminal to stop both services. Next time, run the following from the project directory.
 
@@ -30,6 +38,21 @@ python3 scripts/dev.py
 ```
 
 The same commands work from the project root on Linux with Python venv support. In Windows PowerShell use `py -3.13` in place of `python3`. The read-only process list requires macOS or Linux.
+
+## Investigate a service outage
+
+Open [AI Assistant](http://127.0.0.1:3000/#assistant). The **Example** shows a simulated outage on `worker-sandbox` and works immediately.
+
+1. Click **How long did it last?** The first failed check came at 09:00:00 UTC. The alert opened two seconds later and closed after 13 more seconds. That gives 15 seconds from the first breach to closure.
+2. Open citation **2**. Check that the log says two consecutive readings triggered the alert. Compare this observation with the possible causes, which come from the troubleshooting guide. A log confirming a failed check cannot identify the root cause by itself.
+3. Ask **What should I check?** Download the Markdown report to keep its timeline and sources. For your own cases, open a saved incident in **Incidents** or **Failure Simulator** and select **Ask assistant**.
+4. To try **Draft with local AI**, follow the [optional Ollama setup](docs/assistant.md#optional-local-ai-drafting-on-a-mac). The model selects a summary, a possible explanation and a check from approved sentences. CloudPulse validates each choice and attaches the original citations. If the model is unavailable or returns an invalid draft, the evidence report remains available.
+
+![CloudPulse AI Assistant showing a cited report for a simulated outage and its five sources](docs/assistant.png)
+
+The screenshot shows an optional local AI draft tested with SmolLM2 135M through llama.cpp and PostgreSQL with pgvector. The default evidence report works without a model.
+
+The assistant can explain stored incidents. It cannot change alerts, execute shell commands or restart services. Free-form questions stay out of model prompts. See the [assistant guide](docs/assistant.md) for the limits of retrieval and how the app handles missing logs.
 
 ## Compare anomaly detection with alert rules
 
@@ -120,10 +143,10 @@ The default API tests use temporary SQLite files. See the [database guide](docs/
 | Location | Responsibility |
 | --- | --- |
 | `scripts/dev.py` | Setup, migrations, local servers and shutdown |
-| `apps/api/app` | Collector, alert engine, anomaly detector, evaluation, disk forecast and API routes |
+| `apps/api/app` | Collector, alert engine, anomaly detector, evaluation, disk forecast, cited incident reports and API routes |
 | `apps/api/migrations` | Versioned database schema |
-| `apps/web/src/features` | React and TypeScript views for local readings, the demo fleet, simulator and model evaluation |
+| `apps/web/src/features` | React and TypeScript views for local readings, the demo fleet, simulator, model evaluation and assistant |
 | `apps/web/src/data` and `hooks` | Runtime validation, timeline merging, live subscriptions and demo generation |
 | `apps/api/tests`, `apps/web/tests` | API, database and browser checks |
 
-Phase 5 will add a read-only troubleshooting assistant that cites evidence from logs and documentation. See the [roadmap](ROADMAP.md) for acceptance criteria.
+Phase 6 will cover cloud costs, reliability analytics and CSV exports. See the [roadmap](ROADMAP.md) for acceptance criteria.

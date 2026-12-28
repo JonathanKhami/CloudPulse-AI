@@ -1,4 +1,4 @@
-# CloudPulse API 0.4.0
+# CloudPulse API 0.5.0
 
 The API measures the computer running the Python process. It records one snapshot at startup and another every five seconds, even when no browser is open. Switching the dashboard to simulated data changes what the browser displays. To stop collection, stop the API with Ctrl+C.
 
@@ -41,6 +41,8 @@ curl -fsS http://127.0.0.1:8100/api/v1/anomalies/evaluation | python3 -m json.to
 | `GET /api/v1/processes` | 200 | The latest in-memory process list and sample time. |
 | `GET /api/v1/anomalies/local` | 200 | Local anomaly scores and an advisory disk forecast, including progress while the model gathers data. |
 | `GET /api/v1/anomalies/evaluation` | 200 | A reproducible comparison of Isolation Forest and the default incident rules on synthetic data. |
+| `GET /api/v1/assistant/{scope}/incidents` | 200 | List approved incidents, the search backend and the configured model tag for one source. |
+| `POST /api/v1/assistant/{scope}/report` | 200 | Request a cited incident report, with optional local AI drafting. |
 | `WS /api/v1/metrics/stream` | 101 | A read-only feed of individual JSON samples. The first message is the most recent fresh sample. |
 
 ### Query history
@@ -58,7 +60,7 @@ Each successful write removes observations more than seven days older than the n
 | `memory_used_bytes`, `memory_total_bytes`, `disk_used_bytes`, `disk_total_bytes` | Memory used is total minus available. Filesystem percentages account for reserved space on some platforms. |
 | `inbound`, `outbound` | Received and transmitted megabits per second from counter changes, excluding the standard Linux and macOS loopback interfaces. Virtual interfaces may count the same traffic twice. |
 | `uptime_seconds` | Seconds since the host booted. |
-| `requests`, `latency`, `error_rate` | Completed HTTP request count, mean server response time in milliseconds and percentage with status 400 or greater since the prior collection attempt. Includes local dashboard polling and health checks. Excludes anomaly and sandbox routes, WebSocket traffic and requests blocked before routing. |
+| `requests`, `latency`, `error_rate` | Completed HTTP request count, mean server response time in milliseconds and percentage with status 400 or greater since the prior collection attempt. Includes local dashboard polling and health checks. Excludes assistant, anomaly and sandbox routes, WebSocket traffic and requests blocked before routing. |
 
 A null value means unavailable. CPU and network rates need two valid readings. During an interval with zero requests the API reports null for both latency and error rate. Manual captures create an extra interval and do not reset the automatic schedule.
 
@@ -80,11 +82,41 @@ The local endpoint returns a `LocalReport`. The dashboard polls every five secon
 
 The evaluation endpoint returns a `Benchmark` cached per API process. Its `model` and `rules` results summarize the labeled `points`. The [evaluation guide](../../docs/evaluation.md) explains the test cases and how to reproduce the results. The replay uses fixed defaults and leaves user rules and incidents unchanged.
 
+## Troubleshooting assistant
+
+Use `example` for a repeatable outage, `sandbox` for saved simulations or `local` for incidents on this computer. Always send the scope and incident ID together. The example and sandbox can both contain `SIM-0001` and describe different events.
+
+Try the [assistant walkthrough](../../docs/assistant.md) from Terminal with the API running. The following report needs no model installation.
+
+```sh
+api=http://127.0.0.1:8100/api/v1/assistant
+curl -fsS "$api/example/incidents" | python3 -m json.tool
+curl -fsS "$api/example/report" \
+  -H 'Content-Type: application/json' \
+  -d '{"incident_id":"SIM-0001","question":"How long did detection take?"}' | python3 -m json.tool
+```
+
+The first request returns `source`, `incidents`, `index` (`memory` or `pgvector`) and `model`. The model tag describes configuration. Listing incidents does not contact the model. The example report records a two-second detection delay and closure 15 seconds after the first breach.
+
+Both routes reject query parameters. Send no body with GET. POST accepts an `application/json` object up to 2 KiB and only these fields.
+
+| Field | Meaning |
+| --- | --- |
+| `incident_id` | Required. Choose an ID in the list for this scope, with `LOC-` or `SIM-` followed by 4–20 digits. |
+| `question` | Optional, up to 320 characters. Omit for an overview. Ask about duration, thresholds, timeline, impact, possible causes or next checks. |
+| `use_model` | Optional Boolean, default `false`. Set to `true` to request drafting from a local model when enough evidence is available. |
+
+Read `focus` for the recognized topic and `notices` for gaps or limitations. Each claim in `answer` or `findings` cites IDs from the report's `sources` list. Findings distinguish timeline and impact from possible explanations and checks. Unsupported or restricted questions return HTTP 200 with a notice, a null answer and no findings.
+
+The `mode` field distinguishes an `evidence` report, a validated `local_ai` selection from approved sentences, and a `fallback` to evidence if drafting fails. Optional drafting sends the topic, approved evidence and candidate sentences to `127.0.0.1:11434`. The API keeps free-form questions out of the model request and the [search index](../../docs/database.md#assistant-search-index). Avoid entering sensitive data. The assistant can refresh derived vectors. It cannot edit rules, change incidents, issue commands or send notifications.
+
+The [routes](app/routes/assistant.py) return HTTP 404 for an unavailable incident in the chosen scope, 413 for an oversized body, 415 for the wrong media type, 422 for invalid input and 503 for unavailable evidence storage. Refresh the list if the incident has expired.
+
 ## Incident management
 
 The API has two incident sources. `local` evaluates committed samples from this computer. `sandbox` generates synthetic readings for a single fictitious service. The browser's 24-server demo is independent of both sources.
 
-All paths below begin with `/api/v1`. Incident and sandbox routes return HTTP 200 with the updated report for the requested source. They reject query parameters. The only routes that take JSON bodies are the rule update and simulation start.
+All paths below begin with `/api/v1`. Incident and sandbox routes return HTTP 200 with the updated report for the requested source. They reject query parameters. Among these routes, only rule updates and simulation starts accept JSON bodies.
 
 | Request | Purpose |
 | --- | --- |
@@ -161,7 +193,7 @@ ruff check .
 ruff format --check .
 ```
 
-Tests run the migrations against temporary SQLite files. They exercise real HTTP and WebSocket handlers in memory, with separate tests for counter arithmetic and failed samples. To repeat storage tests against the configured local Compose database, use `CLOUDPULSE_TEST_POSTGRES=1 python -m pytest tests/test_storage.py`. This creates and removes temporary PostgreSQL schemas and requires schema creation permission.
+Tests run the migrations against temporary SQLite files. They exercise real HTTP and WebSocket handlers in memory, with separate tests for counter arithmetic and failed samples. To repeat the storage, retrieval and assistant checks against PostgreSQL, follow the [database test instructions](../../docs/database.md#migrations-and-automated-checks). The tests simulate the local model transport.
 
 Read `app/main.py` for startup and shutdown, `app/monitor.py` for the sampling loop and `app/middleware.py` for request timing. `app/collector.py` reads the OS, `app/storage.py` handles database work and `app/schemas.py` defines their shared types. Blocking collection and database calls run on worker threads so WebSockets can continue serving readers.
 

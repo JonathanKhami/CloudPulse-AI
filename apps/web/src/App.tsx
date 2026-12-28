@@ -1,3 +1,4 @@
+import { AssistantPanel } from '@/features/assistant/Panel'
 import { AnomalyPanel } from '@/features/anomalies/Panel'
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Layers, Pause, Play, RefreshCw } from 'lucide-react'
@@ -153,48 +154,60 @@ function DemoDashboard({
         <div className="flex items-center gap-3">
           <h1>{name}</h1>
           {page === 'simulator' && <span className="lab-tag">Sandbox</span>}
-          {!plan && page !== 'settings' && page !== 'simulator' && page !== 'anomalies' && (
-            <Hint
-              text={live ? 'Pause updates · Every ' + speed : 'Resume automatic updates'}
-              side="bottom"
-            >
-              <button
-                className={cn('live', !live && 'paused')}
-                onClick={toggleLive}
-                aria-label={pauseLabel}
+          {!plan &&
+            page !== 'settings' &&
+            page !== 'simulator' &&
+            page !== 'anomalies' &&
+            page !== 'assistant' && (
+              <Hint
+                text={live ? 'Pause updates · Every ' + speed : 'Resume automatic updates'}
+                side="bottom"
               >
-                {live ? <i className="dot" /> : <Play size={12} />} {live ? 'Live' : 'Paused'}
-              </button>
-            </Hint>
-          )}
+                <button
+                  className={cn('live', !live && 'paused')}
+                  onClick={toggleLive}
+                  aria-label={pauseLabel}
+                >
+                  {live ? <i className="dot" /> : <Play size={12} />} {live ? 'Live' : 'Paused'}
+                </button>
+              </Hint>
+            )}
         </div>
-        {!plan && page !== 'settings' && page !== 'simulator' && page !== 'anomalies' && (
-          <div className="filters">
-            <Choice<Environment>
-              name="Environment"
-              value={env}
-              choices={environments}
-              onChange={setEnv}
-              icon={Layers}
-            />
-            {chartPage && <TimeRange range={range} onRange={setRange} />}
-            <Hint text={'Refresh metrics · Updated ' + new Date(now).toLocaleTimeString()} side="bottom">
-              <Button
-                variant="outline"
-                size="icon"
-                className="control refresh"
-                aria-label="Refresh metrics"
-                onClick={() => {
-                  setNow(Date.now())
-                  setRefreshing(true)
-                }}
+        {!plan &&
+          page !== 'settings' &&
+          page !== 'simulator' &&
+          page !== 'anomalies' &&
+          page !== 'assistant' && (
+            <div className="filters">
+              <Choice<Environment>
+                name="Environment"
+                value={env}
+                choices={environments}
+                onChange={setEnv}
+                icon={Layers}
+              />
+              {chartPage && <TimeRange range={range} onRange={setRange} />}
+              <Hint
+                text={'Refresh metrics · Updated ' + new Date(now).toLocaleTimeString()}
+                side="bottom"
               >
-                <RefreshCw className={cn(refreshing && 'spin-once')} />
-              </Button>
-            </Hint>
-          </div>
-        )}
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="control refresh"
+                  aria-label="Refresh metrics"
+                  onClick={() => {
+                    setNow(Date.now())
+                    setRefreshing(true)
+                  }}
+                >
+                  <RefreshCw className={cn(refreshing && 'spin-once')} />
+                </Button>
+              </Hint>
+            </div>
+          )}
       </div>
+      {page === 'assistant' && <AssistantPanel local={false} />}
       {page === 'anomalies' && <AnomalyPanel local={false} />}
       {page === 'simulator' && (
         <Suspense fallback={<p role="status">Loading simulator…</p>}>

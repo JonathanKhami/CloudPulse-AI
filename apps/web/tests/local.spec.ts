@@ -1,8 +1,8 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test'
 
-function sample(cpu = 11, age = 0) {
+function sample(cpu = 11, age = 0, anchor = Date.now()) {
   return {
-    time: new Date(Date.now() - age).toISOString(),
+    time: new Date(anchor - age).toISOString(),
     source: 'local',
     host: 'local',
     cpu,
@@ -32,16 +32,18 @@ async function mockHost(page: Page, age = 0) {
     historyCalls: 0,
   }
   await page.route('**/health', (route) =>
-    route.fulfill({ json: { status: 'ok', service: 'cloudpulse-api', version: '0.4.0' } }),
+    route.fulfill({ json: { status: 'ok', service: 'cloudpulse-api', version: '0.5.0' } }),
   )
   await page.route('**/api/v1/metrics?*', (route) => {
     fixture.historyCalls++
+    // Keep history relative to the latest mocked sample even when page startup takes >5s.
+    const anchor = Date.parse(fixture.current.time)
     return route.fulfill({
       json: {
         backend: 'sqlite',
         interval_seconds: 5,
         platform: 'macOS',
-        samples: [sample(7, age + 10000), sample(9, age + 5000), fixture.current],
+        samples: [sample(7, 10000, anchor), sample(9, 5000, anchor), fixture.current],
       },
     })
   })

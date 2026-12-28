@@ -1,4 +1,4 @@
-# How CloudPulse AI works in Phase 4
+# How CloudPulse AI works in Phase 5
 
 **Local host** measures the computer running FastAPI. Start it on your Mac to see your Mac's performance. **Simulated data** generates a separate fleet of 24 example servers in the browser. Both views use the same React charts. **Failure Simulator** is a third data path. FastAPI calculates synthetic readings for fictional services and uses the same alert logic that evaluates the local host.
 
@@ -23,6 +23,12 @@ flowchart TB
     db -->|"Committed readings and disk rule"| analysis["Anomaly scores and disk forecast"]
     analysis -->|"On request"| routes
     replay["Fixed labeled simulation"] -->|"Model and rule evaluation"| routes
+    db -->|"Approved incidents and events"| retrieve["Cosine retrieval in memory or pgvector"]
+    guides["Reviewed runbooks"] --> retrieve
+    retrieve -->|"Selected passages"| report["Validate findings and citations"]
+    report -->|"Optional drafting"| llm["Local model API"]
+    llm -->|"Sentence selections"| report
+    report -->|"Incident brief"| routes
     ram -->|"Current snapshot"| routes
     sampler -->|"New reading after database commit"| routes
     routes -->|"HTTP responses and WebSocket messages"| vite
@@ -36,10 +42,18 @@ The arrows follow data toward the dashboard. The browser starts the requests. [V
 ## Follow one real reading
 
 1. **Collect.** The [monitor](../apps/api/app/monitor.py) takes a sample at startup and every five seconds. The [collector](../apps/api/app/collector.py) reads CPU, memory, root disk usage, network counters and uptime. CPU and network rates need two observations, so a dash on startup is expected. Blocking work runs on background threads so the API can keep serving requests.
-2. **Measure the API.** [Middleware](../apps/api/app/middleware.py) counts completed CloudPulse HTTP requests, elapsed time and responses with status 400 or higher. The sample includes mean response time and error percentage. When there are no requests, both measurements are unavailable. Dashboard requests and health checks contribute to these figures. The API excludes WebSocket traffic, sandbox controls, sandbox incidents and notifications, and both anomaly routes.
+2. **Measure the API.** [Middleware](../apps/api/app/middleware.py) counts completed CloudPulse HTTP requests, elapsed time and responses with status 400 or higher. The sample includes mean response time and error percentage. When there are no requests, both measurements are unavailable. Dashboard requests and health checks contribute to these figures. The API excludes WebSocket traffic, sandbox controls, sandbox incidents and notifications, and all anomaly and assistant routes.
 3. **Save.** [SQLAlchemy](../apps/api/app/storage.py) writes the sample and removes readings more than seven days older than the newest stored observation in one transaction. Cleanup runs on each write. If a write fails, the monitor skips publishing that reading and tries again on the next tick.
 4. **Load and stream.** [The local dashboard hook](../apps/web/src/hooks/useLocalFeed.ts) requests `GET /api/v1/metrics?host=local&window=1h` for the default chart window and opens `/api/v1/metrics/stream` for live updates. The WebSocket sends the latest fresh reading and new samples as they arrive. A separate `GET /api/v1/processes` retrieves the latest process list.
 5. **Reconcile and display.** [Zod schemas](../apps/web/src/data/local.ts) validate the responses. The browser keeps newer readings that arrive while history is loading, removes duplicate timestamps and sorts the results. [Recharts](../apps/web/src/features/overview/Metrics.tsx) displays the selected interval. A history request returns up to 360 observed points, including the endpoints. A short spike can fall between points in a long window.
+
+## Follow one assistant request
+
+1. The React [assistant view](../apps/web/src/features/assistant/Assistant.tsx) lists incidents in one source. Opening an incident sends its ID in a [report request](../apps/api/app/routes/assistant.py). The backend reads one committed snapshot. The fixed example uses the same rule engine on its own timeline.
+2. The [evidence builder](../apps/api/app/evidence.py) admits structured incident fields, verified linked log messages and six reviewed runbooks. The backend maps questions to supported topics. Raw questions and arbitrary log lines stay out of retrieval and drafting.
+3. The [vector index](../apps/api/app/vector_index.py) uses a fixed vocabulary of 1,024 hashed word and word-pair features. It compares normalized vectors by cosine similarity with an exact scan over a few hundred passages. PostgreSQL stores the derived vectors using [pgvector](database.md#assistant-search-index). The default SQLite setup keeps vectors in process memory.
+4. The [report builder](../apps/api/app/assistant.py) restricts candidates to the exact incident, its logs and the reviewed guides. It keeps up to five matching passages, checks the metric and always anchors the report to the selected record. Timestamps and alert values come from stored observations. Hypotheses and suggested checks require a matching guide.
+5. A request for an AI draft uses a [loopback chat API](../apps/api/app/local_draft.py). The model can select approved sentences. The server rejects an unknown selection, preserves the original source IDs and builds the final report itself. No model output becomes a command, SQL query or URL. The [assistant guide](assistant.md) covers the fallback and the limits of this constrained form of retrieval-augmented generation.
 
 ## How the local analysis works
 
@@ -106,9 +120,9 @@ A dash means there are no qualifying incidents. The averages use the source's re
 
 The process view displays short names, IDs, CPU use and resident memory for processes the current user can read and owns on supported POSIX systems. The list stays in memory. The collector excludes command lines and environment variables. A process using two full CPU cores can reach 200% while the host chart shows utilization across all cores. These figures describe resource use. They cannot establish whether software is safe.
 
-The API listens on loopback and checks the client, host and browser origin for telemetry and incident controls. Other programs on the same computer can still access the API and change alert rules. There is no account authentication yet. Use a trusted computer.
+The API listens on loopback and checks the client, host and browser origin for telemetry, the assistant and incident controls. Other programs on the same computer can still access the API and change alert rules. There is no account authentication yet. Use a trusted computer.
 
-With `--host 0.0.0.0`, the launcher serves the browser demo fleet. Vite forwards the health check and disables the proxy for telemetry, analysis, incident controls and the failure simulator. FastAPI still records its own machine locally. Opening a remote preview gives the browser no access to performance data from your Mac.
+With `--host 0.0.0.0`, the launcher serves the browser demo fleet. Vite forwards the health check and disables the proxy for telemetry, analysis, the assistant, incident controls and the failure simulator. FastAPI still records its own machine locally. Opening a remote preview gives the browser no access to performance data from your Mac.
 
 ## Interview walkthrough
 
@@ -118,5 +132,6 @@ With `--host 0.0.0.0`, the launcher serves the browser demo fleet. Vite forwards
 4. In the local app, open **Failure Simulator**. Choose **CPU spike**, `api-sandbox` and 15 seconds. With the default CPU rule, the first breach occurs at the start, detection at second 2 and expiry at second 15. Acknowledge the incident while it is active and follow its ID into the log explorer. Open the **Email** tab to see the opening and resolution previews. For this incident, time to detect is 2 seconds and time to resolve is 13 seconds. Other retained incidents can change the displayed means.
 5. Explain why this version uses one FastAPI worker. Each worker would start its own sampler and scenario clock and maintain its own HTTP counters. The lock that protects incident updates in SQLite also belongs to a single worker. A future deployment could move collection into a dedicated service and let multiple API workers read shared data.
 6. Compare false positives and missed faults in the [evaluation](evaluation.md). Explain why the app keeps rule-based alerts even when the anomaly model flags a reading earlier.
+7. Follow a citation from **AI Assistant** back to a recorded event. Explain why the system can prove a breach and its timestamp while a plausible explanation still needs investigation. Describe what happens when model output falls outside the allowed sentences.
 
 See the [roadmap](../ROADMAP.md), [API reference](../apps/api/README.md) and [database guide](database.md).

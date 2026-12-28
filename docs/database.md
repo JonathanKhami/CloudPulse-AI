@@ -1,6 +1,6 @@
-# Local metrics and incident storage
+# Local metrics, incident storage and assistant retrieval
 
-FastAPI stores local measurements in one table and incident state in another. The incident snapshot separates real host events from synthetic sandbox events. The browser-only fleet of 24 example servers stays outside both tables. Switching between SQLite and PostgreSQL selects a different history. The launcher leaves the other database intact.
+FastAPI stores local measurements in one table and incident state in another. The incident snapshot separates real host events from synthetic sandbox events. The [assistant](assistant.md) builds a separate search index from approved evidence. The browser-only fleet of 24 example servers stays outside the database. Switching between SQLite and PostgreSQL selects a different history. The launcher leaves the other database intact.
 
 ## Choose a database
 
@@ -58,6 +58,20 @@ The document has separate `local` and `sandbox` sections. Each holds rules, pend
 
 The seven-day cleanup applies only to host measurements. An incident can outlive its original measurement. The timing averages use the incident timestamps retained for each source. Switching databases changes those records. Email previews share the same project outbox across both database choices.
 
+## Assistant search index
+
+[Migration 0003](../apps/api/migrations/versions/0003_assistant_vectors.py) advances the Alembic revision on both engines. SQLite keeps its existing tables and builds vectors in API process memory on demand. Restarting clears that cache. PostgreSQL uses the `vector` extension in the `public` schema and a separate `assistant_vectors` table. The supplied Compose image includes the extension files. The migration role needs permission to install the extension if it is missing. Downgrading to 0002 drops only the vector table and leaves the shared extension installed.
+
+Each PostgreSQL row contains a source (`local`, `sandbox` or `example`), a passage ID, a content fingerprint and a 1,024-dimensional vector. The source and passage ID form the primary key. The [index](../apps/api/app/vector_index.py) represents words and adjacent word pairs as normalized counts. It ranks eligible passages by cosine distance with pgvector's `<=>` operator. An exact scan is practical for this bounded history.
+
+When a report needs retrieval, CloudPulse builds approved passages from the selected source's incident records, verified event logs and reviewed runbooks. A PostgreSQL transaction serializes refresh and search within that source. It updates changed vectors and removes obsolete ones. Derived rows can remain on disk until the next search in that source. CloudPulse ranks only IDs in the current approved snapshot. It keeps questions, generated reports and duplicate passage text out of the vector table. Protect this table like the rest of your database because the vectors still reflect local activity.
+
+To verify retrieval, start CloudPulse with `--postgres` and request the [example report](../apps/api/README.md#troubleshooting-assistant). The incident list should show `"index": "pgvector"`. Run the following from the project root to confirm the example has indexed passages with 1,024 dimensions.
+
+```sh
+docker compose exec -T db sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT scope, count(*), min(public.vector_dims(embedding)) AS dimensions FROM assistant_vectors GROUP BY scope;"'
+```
+
 ## What a transaction protects
 
 The [incident service](../apps/api/app/incident_service.py) takes a lock, reads the snapshot, applies a change and commits the updated state as one transaction. PostgreSQL additionally locks the row with `SELECT FOR UPDATE`. SQLite relies on the service lock in the one API worker. This design keeps restarts simple for a single host. A larger deployment would benefit from separate indexed tables for incidents and log events so a status change would not require rewriting a whole snapshot.
@@ -74,16 +88,18 @@ After setup, run these commands from `apps/api`. On Windows, replace `.venv/bin/
 .venv/bin/python -m alembic upgrade head
 .venv/bin/python -m alembic current
 .venv/bin/python -m alembic check
-.venv/bin/python -m pytest tests/test_storage.py tests/test_incident_engine.py tests/test_incident_api.py tests/test_notifications.py
+.venv/bin/python -m pytest tests/test_storage.py tests/test_vector_index.py tests/test_assistant_api.py tests/test_incident_engine.py tests/test_incident_api.py tests/test_notifications.py
 ```
+
+The `alembic check` command compares the tables declared in SQLAlchemy metadata. The PostgreSQL vector table uses explicit SQL migrations and is covered by `test_vector_index.py`.
 
 The storage tests use temporary SQLite files. To run them against both engines, start the local Compose database and run the following command from `apps/api`.
 
 ```sh
-CLOUDPULSE_TEST_POSTGRES=1 .venv/bin/python -m pytest tests/test_storage.py
+CLOUDPULSE_TEST_POSTGRES=1 .venv/bin/python -m pytest tests/test_storage.py tests/test_vector_index.py tests/test_assistant_api.py
 ```
 
-The PostgreSQL tests create and clean up isolated schemas, each with its own migration history. They exercise real SQL, constraints, restart persistence, host filters, time zones, retention, downsampling and rollback of failed incident updates.
+The PostgreSQL tests create and clean up isolated schemas, each with its own migration history. They require schema creation permission and can install the shared `vector` extension if absent. These tests check persistence, retention, downsampling, transaction rollback, source isolation and retrieval of a known incident with its supporting logs and runbook.
 
 ## Operations and limitations
 
@@ -91,15 +107,15 @@ The PostgreSQL tests create and clean up isolated schemas, each with its own mig
 - Stop the launcher first. Then `docker compose down` from the project root removes the container and retains the data volume.
 - A password in `.env` initializes an empty PostgreSQL volume. Editing that file alone cannot change the password in an existing volume. Keep your original file or deliberately rotate the database password before changing it.
 - If startup fails, check `docker compose logs --tail 50 db`. Use `docker compose config -q` for validation because the full configuration can print secrets.
-- Compose uses the database owner for this local development setup. A production deployment should separate migration credentials from the application's limited runtime role. The pinned image makes pgvector available for a future migration.
+- Compose uses the database owner for this local development setup. A production deployment should separate migration credentials from the application's limited runtime role. The runtime role needs read and write access to the derived index, while extension installation belongs to migration setup.
 
 ## Transfer an earlier SQLite database
 
 After cloning the repository on a Mac, you can copy the previous SQLite database into the fresh project. Stop both launchers first. Run this once before starting the new copy. Adjust the old directory name if necessary. The command leaves the old database in place and skips the copy if a destination already exists.
 
 ```sh
-cd ~/Downloads/cloudpulse-ai-phase-4
-old="../cloudpulse-ai-phase-3/apps/api/.data/metrics.sqlite3"
+cd ~/Downloads/cloudpulse-ai-phase-5
+old="../cloudpulse-ai-phase-4/apps/api/.data/metrics.sqlite3"
 new="apps/api/.data/metrics.sqlite3"
 if [ -f "$old" ] && [ ! -e "$new" ]; then
   mkdir -p -m 700 apps/api/.data && sqlite3 -readonly "$old" ".backup '$new'"

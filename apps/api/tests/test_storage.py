@@ -1,6 +1,5 @@
 """Exercise the real migrations and SQL on SQLite and, on request, local PostgreSQL."""
 
-import os
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
@@ -15,33 +14,8 @@ from app.incident_engine import new_state
 from app.schemas import Sample
 from app.storage import MAX_POINTS, RETENTION, Store, database_url, migrate, samples
 
-BACKENDS = ["sqlite"]
-if os.getenv("CLOUDPULSE_TEST_POSTGRES") == "1":
-    BACKENDS.append("postgres")
-
 START = datetime(2026, 7, 22, 13, 30, 0, 123456, tzinfo=UTC)
 SECOND = timedelta(seconds=1)
-
-
-@pytest.fixture(params=BACKENDS)
-def url(request, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[sa.URL]:
-    if request.param == "sqlite":
-        yield sa.URL.create("sqlite", database=str(tmp_path / "test.sqlite3"))
-        return
-
-    # Never write test observations to the collector's tables.
-    monkeypatch.setenv("CLOUDPULSE_DB", "postgres")
-    base = database_url()
-    engine = sa.create_engine(base)
-    schema = f"cloudpulse_test_{token_hex(10)}"
-    with engine.begin() as connection:
-        connection.execute(sa.schema.CreateSchema(schema))
-    try:
-        yield base.update_query_dict({"options": f"-csearch_path={schema}"})
-    finally:
-        with engine.begin() as connection:
-            connection.execute(sa.schema.DropSchema(schema, cascade=True))
-        engine.dispose()
 
 
 @pytest.fixture

@@ -11,6 +11,7 @@ import {
   Hourglass,
   Pencil,
   ShieldCheck,
+  Sparkles,
   SlidersHorizontal,
   Timer,
   TriangleAlert,
@@ -252,6 +253,11 @@ export function Detail({
         </p>
       )}
       <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="outline" asChild>
+          <a href={'#assistant?source=' + api.report?.source + '&incident=' + item.id}>
+            <Sparkles /> Ask assistant
+          </a>
+        </Button>
         <Button variant="outline" onClick={logs}>
           Related logs <ArrowUpRight />
         </Button>

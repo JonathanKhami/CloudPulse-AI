@@ -27,11 +27,6 @@ export const pages = {
 }
 export type Page = keyof typeof pages
 export const planned: Partial<Record<Page, { phase: number; description: string }>> = {
-  assistant: {
-    phase: 5,
-    description:
-      'Ask about an incident and get a read-only explanation grounded in logs and documentation, with citations.',
-  },
   costs: {
     phase: 6,
     description:
@@ -49,7 +44,7 @@ export const groups = [
   { title: 'Tools', items: ['simulator', 'analytics'] },
 ] as const
 export function currentPage(): Page {
-  const route = location.hash.slice(1)
+  const route = location.hash.slice(1).split('?')[0]
   return Object.hasOwn(pages, route) ? (route as Page) : 'overview'
 }
 

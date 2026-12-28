@@ -4,13 +4,14 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app import __version__
+from app.assistant import Assistant
 from app.collector import Collector
 from app.detection import AnalysisService
 from app.incident_service import IncidentService
 from app.middleware import LocalTelemetry
 from app.monitor import Monitor
 from app.notifications import router as notification_router
-from app.routes import anomalies, health, incidents, metrics
+from app.routes import anomalies, assistant, health, incidents, metrics
 from app.storage import Store
 
 
@@ -23,6 +24,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
             application.state.incidents = service
             await service.restore()
             application.state.analysis = AnalysisService(store)
+            application.state.assistant = Assistant(store)
             monitor = Monitor(await asyncio.to_thread(Collector), store, service.observe)
             application.state.monitor = monitor
             await monitor.sample()
@@ -53,6 +55,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
     application.include_router(health.router)
     application.include_router(metrics.router, prefix="/api/v1")
     application.include_router(incidents.router, prefix="/api/v1")
+    application.include_router(assistant.router, prefix="/api/v1")
     application.include_router(anomalies.router, prefix="/api/v1")
     application.include_router(notification_router, prefix="/api/v1")
     return application
