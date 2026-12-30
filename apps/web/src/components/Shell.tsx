@@ -7,7 +7,6 @@ import {
   FlaskConical,
   Menu,
   Laptop,
-  ArrowLeft,
   PanelLeft,
   SearchIcon,
   Settings,
@@ -25,9 +24,10 @@ import {
   DropdownMenuSeparator,
 } from './ui/dropdown-menu'
 import { Hint, Modal } from './Controls'
-import { groups, pages, planned, localAllowed, type Source, type Page } from './navigation'
+import { groups, pages, localAllowed, type Source, type Page } from './navigation'
 import { cn } from '@/lib/utils'
 import { age, type Incident } from '@/data/fleet'
+import { ReportingPage } from '@/features/ReportingPage'
 import { useHealth } from '@/hooks/useHealth'
 
 interface NavProps {
@@ -54,7 +54,6 @@ function Sidebar({
   function link(id: Page) {
     if (id === 'processes' && source !== 'local') return null
     const { icon: Icon, name } = pages[id]
-    const phase = planned[id]?.phase
     const count = alerts?.length ?? active.length
     const item = (
       <a
@@ -76,8 +75,8 @@ function Sidebar({
         )}
       </a>
     )
-    return phase || collapsed ? (
-      <Hint key={id} side="right" text={phase ? name + ' · Phase ' + phase : name}>
+    return collapsed ? (
+      <Hint key={id} side="right" text={name}>
         {item}
       </Hint>
     ) : (
@@ -99,7 +98,7 @@ function Sidebar({
       {!collapsed && (
         <>
           {health}
-          <small>v0.5.0</small>
+          <small>v0.6.0</small>
         </>
       )}
     </span>
@@ -179,8 +178,6 @@ export function Shell({
 }) {
   const health = useHealth()
   const local = source === 'local'
-  const plan = planned[page]
-  const PageIcon = pages[page].icon
   const [collapsed, setCollapsed] = useState(false)
   const [drawer, setDrawer] = useState(false)
   const [help, setHelp] = useState(false)
@@ -412,21 +409,8 @@ export function Shell({
           </DropdownMenu>
         </header>
         <main id="content" tabIndex={-1}>
-          {plan ? (
-            <>
-              <h1>{pages[page].name}</h1>
-              <div className="panel flex flex-col items-center gap-5 px-4 py-20 text-center">
-                <PageIcon size={34} className="text-blue-400" />
-                <h2>Planned for Phase {plan.phase}</h2>
-                <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
-                  {plan.description}
-                </p>
-                <Button variant="outline" onClick={() => go('overview')}>
-                  <ArrowLeft />
-                  Back to overview
-                </Button>
-              </div>
-            </>
+          {page === 'costs' || page === 'analytics' ? (
+            <ReportingPage page={page} local={local} />
           ) : (
             children
           )}
@@ -435,12 +419,22 @@ export function Shell({
       {help && (
         <Modal
           title="Dashboard guide"
-          description="CloudPulse AI · Phase 5"
+          description="CloudPulse AI · Phase 6"
           onClose={() => setHelp(false)}
         >
           <section className="space-y-3 text-sm leading-relaxed text-muted-foreground">
             {localAllowed && (
               <>
+                <h2>Cost Optimization</h2>
+                <p>
+                  Explore the sample AWS bill or import an authorized CSV on this computer. Select a
+                  service to filter its spend. Savings are estimates and no resources are changed.
+                </p>
+                <h2>Analytics</h2>
+                <p>
+                  Use the example to explore trends and forecasts. Switch to Local host for recorded
+                  performance and incident reports. Export CSV uses the selected filters.
+                </p>
                 <h2>AI Assistant</h2>
                 <p>
                   Choose an example, a sandbox run or a local incident. Select a numbered citation to see

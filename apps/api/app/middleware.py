@@ -14,7 +14,8 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.monitor import Monitor
 
 EXCLUDED_PATH = re.compile(
-    r"/api/v1/(?:assistant|anomalies|sandbox|incidents/sandbox|notifications/sandbox)(?:/|$)"
+    r"/api/v1/(?:assistant|analytics|costs|anomalies|sandbox|"
+    r"incidents/sandbox|notifications/sandbox)(?:/|$)"
 )
 LOOPBACK_HOST = re.compile(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?")
 

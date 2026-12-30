@@ -1,4 +1,4 @@
-# How CloudPulse AI works in Phase 5
+# How CloudPulse AI works in Phase 6
 
 **Local host** measures the computer running FastAPI. Start it on your Mac to see your Mac's performance. **Simulated data** generates a separate fleet of 24 example servers in the browser. Both views use the same React charts. **Failure Simulator** is a third data path. FastAPI calculates synthetic readings for fictional services and uses the same alert logic that evaluates the local host.
 
@@ -23,6 +23,11 @@ flowchart TB
     db -->|"Committed readings and disk rule"| analysis["Anomaly scores and disk forecast"]
     analysis -->|"On request"| routes
     replay["Fixed labeled simulation"] -->|"Model and rule evaluation"| routes
+    db -->|"Recorded metrics and incidents"| stats["UTC daily reports and forecast checks"]
+    example["Simulated service history"] --> stats
+    stats -->|"Snapshot and matching daily CSV"| routes
+    billing["Sample bill or approved local CSV"] --> spend["Validate totals and aggregate USD charges in memory"]
+    spend -->|"Cost reports, estimates and CSV"| routes
     db -->|"Approved incidents and events"| retrieve["Cosine retrieval in memory or pgvector"]
     guides["Reviewed runbooks"] --> retrieve
     retrieve -->|"Selected passages"| report["Validate findings and citations"]
@@ -106,6 +111,14 @@ Only one scenario can run at a time. Choose 15, 30, 60 or 120 seconds. FastAPI a
 
 A dash means there are no qualifying incidents. The averages use the source's retained records, independent of a table search or chart time range. A local incident can start between samples, so the first recorded breach is an estimate of when the issue began. Sandbox timings reflect the scenario clock and configured rules.
 
+## How reports use history
+
+[Analytics](analytics.md) reads retained host samples directly. SQL groups observations by UTC hour and Python combines those groups into daily and service totals. Weighting latency and error rate by measured requests gives a busy hour more influence than a quiet one. The dashboard receives the daily CSV and chart data in one response, so a sample arriving later cannot change the download.
+
+[Cost Optimization](costs.md) has a separate input path. The browser keeps the selected CSV in memory on this page. It sends the file and filters to the loopback API for each report or export. The API checks available totals against individual service charges, applies the filters and uses decimal arithmetic to group the same charges into days and months. It saves no billing data. Neither report endpoint contributes to monitored API traffic.
+
+The cost forecast averages four prior matching weekdays. The utilization forecast fits a line to eligible daily means. Both reserve later days for a check against observations before using the full available window for the next projection.
+
 ## What happens when something changes?
 
 | Event | What to expect |
@@ -133,5 +146,7 @@ With `--host 0.0.0.0`, the launcher serves the browser demo fleet. Vite forwards
 5. Explain why this version uses one FastAPI worker. Each worker would start its own sampler and scenario clock and maintain its own HTTP counters. The lock that protects incident updates in SQLite also belongs to a single worker. A future deployment could move collection into a dedicated service and let multiple API workers read shared data.
 6. Compare false positives and missed faults in the [evaluation](evaluation.md). Explain why the app keeps rule-based alerts even when the anomaly model flags a reading earlier.
 7. Follow a citation from **AI Assistant** back to a recorded event. Explain why the system can prove a breach and its timestamp while a plausible explanation still needs investigation. Describe what happens when model output falls outside the allowed sentences.
+8. In **Cost Optimization**, compare the April Amazon EC2 daily and monthly downloads. Explain why a bill shows prices and quantities, while deciding whether a resource is underused also requires utilization history.
+9. In **Analytics**, compare the backtest with measured CPU use. Describe why the forecast must be fitted without access to the days used to measure its error.
 
 See the [roadmap](../ROADMAP.md), [API reference](../apps/api/README.md) and [database guide](database.md).

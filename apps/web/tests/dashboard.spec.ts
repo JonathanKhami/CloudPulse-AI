@@ -101,16 +101,14 @@ test('infrastructure filters, empty results, sorting and linked incident details
   await expect(server).toBeVisible()
 })
 
-test('sidebar navigation shows the correct phase for each planned page', async ({ page }) => {
+test('sidebar links open both reporting pages in the simulated view', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: 'Collapse sidebar' }).click()
   await page.getByRole('button', { name: 'Expand sidebar' }).click()
-  for (const [name, phase] of Object.entries({
-    'Cost Optimization': 6,
-    Analytics: 6,
-  })) {
-    await page.getByRole('link', { name }).click()
-    await expect(page.getByRole('main')).toContainText(new RegExp('Phase ' + phase, 'i'))
+  for (const name of ['Cost Optimization', 'Analytics']) {
+    await page.getByRole('link', { name, exact: true }).click()
+    await expect(page.getByRole('heading', { name, exact: true, level: 1 })).toBeVisible()
+    await expect(page.getByRole('main')).not.toContainText('Planned for Phase')
   }
   await page.getByRole('link', { name: 'Overview' }).click()
   await expect(page.getByRole('heading', { name: 'Recent incidents' })).toBeVisible()

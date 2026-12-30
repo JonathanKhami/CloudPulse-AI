@@ -26,18 +26,6 @@ export const pages = {
   settings: { name: 'Settings', icon: Settings2 },
 }
 export type Page = keyof typeof pages
-export const planned: Partial<Record<Page, { phase: number; description: string }>> = {
-  costs: {
-    phase: 6,
-    description:
-      'Explore daily and monthly AWS spending, investigate idle resources and review savings estimates with their assumptions.',
-  },
-  analytics: {
-    phase: 6,
-    description:
-      'Explore reliability reports and incident trends, forecast resource usage and download CSV reports.',
-  },
-}
 export const groups = [
   { title: 'Monitoring', items: ['overview', 'infrastructure', 'metrics', 'processes', 'incidents'] },
   { title: 'Intelligence', items: ['assistant', 'anomalies', 'costs'] },

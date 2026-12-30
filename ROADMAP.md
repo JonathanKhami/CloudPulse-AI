@@ -1,6 +1,6 @@
 # CloudPulse AI roadmap
 
-**Phases 1–5 are complete.** Phases 6–8 are planned.
+**Phases 1–6 are implemented.** Phases 7 and 8 are planned.
 
 Each section lists the checks that show a phase is complete. Keep simulated and observed data distinguishable throughout the project. Report measurements only when someone can reproduce them.
 
@@ -49,6 +49,8 @@ Use the [worked example](docs/assistant.md#try-a-known-incident) to verify citat
 - Test missing evidence, misleading instructions embedded in logs and API failures. The assistant should flag uncertainty, protect secrets and have no ability to modify infrastructure.
 
 ## Phase 6 · Cloud cost optimization and analytics
+
+Reproduce the [cost example](docs/costs.md) and [analytics report](docs/analytics.md). Cost Explorer CSV imports run locally. The example fixtures are synthetic. No live AWS connection is required.
 
 - Import authorized AWS spending data, reconcile daily and monthly views with the source, and identify underused resources using utilization history.
 - Estimate potential savings and forecast spending and resource utilization from historical trends. Show assumptions and compare forecasts with actual results over a later period.

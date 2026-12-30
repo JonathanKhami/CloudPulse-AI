@@ -1,4 +1,4 @@
-# CloudPulse API 0.5.0
+# CloudPulse API 0.6.0
 
 The API measures the computer running the Python process. It records one snapshot at startup and another every five seconds, even when no browser is open. Switching the dashboard to simulated data changes what the browser displays. To stop collection, stop the API with Ctrl+C.
 
@@ -111,6 +111,26 @@ Read `focus` for the recognized topic and `notices` for gaps or limitations. Eac
 The `mode` field distinguishes an `evidence` report, a validated `local_ai` selection from approved sentences, and a `fallback` to evidence if drafting fails. Optional drafting sends the topic, approved evidence and candidate sentences to `127.0.0.1:11434`. The API keeps free-form questions out of the model request and the [search index](../../docs/database.md#assistant-search-index). Avoid entering sensitive data. The assistant can refresh derived vectors. It cannot edit rules, change incidents, issue commands or send notifications.
 
 The [routes](app/routes/assistant.py) return HTTP 404 for an unavailable incident in the chosen scope, 413 for an oversized body, 415 for the wrong media type, 422 for invalid input and 503 for unavailable evidence storage. Refresh the list if the incident has expired.
+
+## Cost and analytics reports
+
+All routes below run on the local API. The middleware excludes reporting requests from the latency and error-rate measurements they help analyze.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/v1/costs/report` | Validate a sample bill or an authorized CSV and return daily and monthly costs, utilization checks and a seven-day forecast when available. |
+| `POST /api/v1/costs/export` | Apply the same selection and return daily or monthly USD totals in a CSV download. |
+| `GET /api/v1/costs/example.csv` | Download a synthetic CSV with per-resource CPU and memory data. |
+| `GET /api/v1/analytics` | Return a UTC snapshot of performance and incident statistics, a backtested trend when available and the daily CSV for that selection. |
+
+Try the sample and a service-specific report using the default port.
+
+```sh
+curl -H 'Content-Type: application/json' -d '{"source":"example","service":"Amazon EC2","start":"2026-04-01","end":"2026-04-30","period":"monthly"}' http://127.0.0.1:8100/api/v1/costs/export
+curl 'http://127.0.0.1:8100/api/v1/analytics?source=example&service=worker&metric=memory'
+```
+
+See [cost imports](../../docs/costs.md) for the CSV formats, body limits and calculation rules. The [analytics guide](../../docs/analytics.md) covers local and example sources, service filters, inclusive date ranges, request weighting and forecast checks.
 
 ## Incident management
 

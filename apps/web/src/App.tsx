@@ -7,7 +7,6 @@ import {
   currentPage,
   localAllowed,
   pages,
-  planned,
   type DashboardProps,
   type Source,
   type Page,
@@ -101,7 +100,6 @@ function DemoDashboard({
   const scope = inventory(env)
   const visible = scope.hosts.map((host) => servers[host.id])
   const elapsed = Math.floor((now - start) / 60000)
-  const plan = planned[page]
   const { name } = pages[page]
   const chartPage = page === 'overview' || page === 'metrics'
 
@@ -154,8 +152,7 @@ function DemoDashboard({
         <div className="flex items-center gap-3">
           <h1>{name}</h1>
           {page === 'simulator' && <span className="lab-tag">Sandbox</span>}
-          {!plan &&
-            page !== 'settings' &&
+          {page !== 'settings' &&
             page !== 'simulator' &&
             page !== 'anomalies' &&
             page !== 'assistant' && (
@@ -173,39 +170,32 @@ function DemoDashboard({
               </Hint>
             )}
         </div>
-        {!plan &&
-          page !== 'settings' &&
-          page !== 'simulator' &&
-          page !== 'anomalies' &&
-          page !== 'assistant' && (
-            <div className="filters">
-              <Choice<Environment>
-                name="Environment"
-                value={env}
-                choices={environments}
-                onChange={setEnv}
-                icon={Layers}
-              />
-              {chartPage && <TimeRange range={range} onRange={setRange} />}
-              <Hint
-                text={'Refresh metrics · Updated ' + new Date(now).toLocaleTimeString()}
-                side="bottom"
+        {page !== 'settings' && page !== 'simulator' && page !== 'anomalies' && page !== 'assistant' && (
+          <div className="filters">
+            <Choice<Environment>
+              name="Environment"
+              value={env}
+              choices={environments}
+              onChange={setEnv}
+              icon={Layers}
+            />
+            {chartPage && <TimeRange range={range} onRange={setRange} />}
+            <Hint text={'Refresh metrics · Updated ' + new Date(now).toLocaleTimeString()} side="bottom">
+              <Button
+                variant="outline"
+                size="icon"
+                className="control refresh"
+                aria-label="Refresh metrics"
+                onClick={() => {
+                  setNow(Date.now())
+                  setRefreshing(true)
+                }}
               >
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="control refresh"
-                  aria-label="Refresh metrics"
-                  onClick={() => {
-                    setNow(Date.now())
-                    setRefreshing(true)
-                  }}
-                >
-                  <RefreshCw className={cn(refreshing && 'spin-once')} />
-                </Button>
-              </Hint>
-            </div>
-          )}
+                <RefreshCw className={cn(refreshing && 'spin-once')} />
+              </Button>
+            </Hint>
+          </div>
+        )}
       </div>
       {page === 'assistant' && <AssistantPanel local={false} />}
       {page === 'anomalies' && <AnomalyPanel local={false} />}

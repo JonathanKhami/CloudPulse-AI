@@ -19,6 +19,7 @@ API = ROOT / "apps" / "api"
 WEB = ROOT / "apps" / "web"
 WINDOWS = os.name == "nt"
 PYTHON = API / ".venv" / ("Scripts/python.exe" if WINDOWS else "bin/python")
+PAGES = {"assistant": "AI Assistant", "costs": "Cost Optimization"}
 
 
 def check_port(service: str, host: str, port: int) -> None:
@@ -37,25 +38,57 @@ def check_port(service: str, host: str, port: int) -> None:
             )
 
 
-def assistant_ready(port: int) -> bool:
-    """Check the built-in example without accessing local incidents or a model."""
+def local_json(port: int, path: str, *, body: bytes | None = None) -> dict:
+    """Probe loopback directly, ignoring system proxies and redirects."""
     connection = HTTPConnection("127.0.0.1", port, timeout=1)
     try:
-        connection.request("GET", "/api/v1/assistant/example/incidents")
+        if body is None:
+            connection.request("GET", path)
+        else:
+            connection.request("POST", path, body, {"Content-Type": "application/json"})
         response = connection.getresponse()
         if response.status != 200:
-            return False
+            return {}
         data = json.loads(response.read(65536))
-        if not isinstance(data, dict) or data.get("source") != "example":
-            return False
-        incidents = data.get("incidents")
-        return isinstance(incidents, list) and any(
-            isinstance(item, dict) and item.get("id") for item in incidents
-        )
+        return data if isinstance(data, dict) else {}
     except (HTTPException, OSError, ValueError):
-        return False
+        return {}
     finally:
         connection.close()
+
+
+def wait_for_api(process: subprocess.Popen, port: int, version: str) -> None:
+    """Avoid exposing a dashboard URL while Python is still importing libraries."""
+    print(f"Waiting for the local API on port {port}. First startup can take a minute…", flush=True)
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        if (code := process.poll()) is not None:
+            sys.exit(f"FastAPI exited with code {code} during startup. Check the logs above.")
+        health = local_json(port, "/health")
+        if health.get("status") == "ok" and health.get("service") == "cloudpulse-api":
+            if health.get("version") != version:
+                sys.exit(f"The local API version does not match the dashboard (v{version}).")
+            print("API ready. Starting the dashboard…", flush=True)
+            return
+        time.sleep(0.25)
+    sys.exit(
+        f"The local API on port {port} was not ready after 120 seconds. "
+        "Check the logs above and retry with --setup."
+    )
+
+
+def page_ready(port: int, page: str) -> bool:
+    """Verify Vite can serve the chosen example without touching user data."""
+    if page == "costs":
+        data = local_json(port, "/api/v1/costs/report", body=b'{"source":"example"}')
+        return data.get("source") == "example" and bool(data.get("daily"))
+    data = local_json(port, "/api/v1/assistant/example/incidents")
+    incidents = data.get("incidents")
+    return (
+        data.get("source") == "example"
+        and isinstance(incidents, list)
+        and any(isinstance(item, dict) and item.get("id") for item in incidents)
+    )
 
 
 def stop(process: subprocess.Popen) -> None:
@@ -118,11 +151,15 @@ def main() -> int:
         help="Vite host only",
     )
     parser.add_argument("--setup", action="store_true", help="Install dependencies before starting")
-    parser.add_argument(
-        "--open-assistant",
-        action="store_true",
-        help="Open AI Assistant in your browser after the example is available",
-    )
+    opening = parser.add_mutually_exclusive_group()
+    for page, title in PAGES.items():
+        opening.add_argument(
+            f"--open-{page}",
+            dest="page",
+            action="store_const",
+            const=page,
+            help=f"Open {title} in your browser after the example is available",
+        )
     parser.add_argument(
         "--postgres",
         action="store_true",
@@ -136,8 +173,8 @@ def main() -> int:
         or args.port == args.api_port
     ):
         parser.error("Select two different port numbers between 1 and 65535.")
-    if args.open_assistant and (args.host != "127.0.0.1" or os.getenv("CLOUDPULSE_PREVIEW") == "1"):
-        parser.error("--open-assistant requires a local dashboard. Omit --host 0.0.0.0.")
+    if args.page and (args.host != "127.0.0.1" or os.getenv("CLOUDPULSE_PREVIEW") == "1"):
+        parser.error(f"--open-{args.page} requires a local dashboard. Omit --host 0.0.0.0.")
     version = json.loads((WEB / "package.json").read_text(encoding="utf-8"))["version"]
     print(f"CloudPulse AI v{version} · {ROOT}", flush=True)
     check_port("dashboard", args.host, args.port)
@@ -212,8 +249,10 @@ def main() -> int:
                 start_new_session=not WINDOWS,
                 creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if WINDOWS else 0,
             )
+            if name == "FastAPI":
+                wait_for_api(processes[name], args.api_port, version)
         deadline = time.monotonic() + 60
-        opening = args.open_assistant
+        pending = args.page
         while True:
             for name, process in processes.items():
                 if (code := process.poll()) is not None:
@@ -222,11 +261,11 @@ def main() -> int:
                         file=sys.stderr,
                     )
                     return code
-            if opening:
-                if assistant_ready(args.api_port) and assistant_ready(args.port):
-                    url = f"http://127.0.0.1:{args.port}/#assistant"
-                    print(f"AI Assistant ready · {url}", flush=True)
-                    opening = False
+            if pending:
+                if page_ready(args.port, pending):
+                    url = f"http://127.0.0.1:{args.port}/#{pending}"
+                    print(f"{PAGES[pending]} ready · {url}", flush=True)
+                    pending = None
                     try:
                         opened = webbrowser.open_new_tab(url)
                     except (webbrowser.Error, OSError):
@@ -234,8 +273,11 @@ def main() -> int:
                     if not opened:
                         print("Open the link above in your browser.", flush=True)
                 elif time.monotonic() >= deadline:
-                    print("AI Assistant did not respond within 60 seconds. Check the logs above.")
-                    opening = False
+                    print(
+                        f"{PAGES[pending]} did not respond in 60 seconds. Check the logs above.",
+                        flush=True,
+                    )
+                    pending = None
             time.sleep(0.25)
     except KeyboardInterrupt:
         print("\nStopping CloudPulse AI…")
