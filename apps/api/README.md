@@ -1,4 +1,4 @@
-# CloudPulse API 0.6.0
+# CloudPulse API 0.7.0
 
 The API measures the computer running the Python process. It records one snapshot at startup and another every five seconds, even when no browser is open. Switching the dashboard to simulated data changes what the browser displays. To stop collection, stop the API with Ctrl+C.
 
@@ -195,9 +195,28 @@ Opening or resolving an incident creates a local email preview under `apps/api/.
 
 Read [the alert engine](app/incident_engine.py) for the timed state transitions, [the service](app/incident_service.py) for transaction and clock handling, and [the HTTP routes](app/routes/incidents.py) for the request contracts. See the [integration tests](tests/test_incident_api.py) for restart, concurrency, isolation and error cases.
 
+## Access, devices and deployment
+
+The default launcher uses local access. The deployment server requires two keys and disables interactive docs. See [access and role configuration](../../docs/access.md) and the [device walkthrough](../../docs/devices.md). Unless specified, a protected reader accepts an authenticated admin or viewer. Requests to these routes use no query string except for the optional history window.
+
+| Route | Contract |
+| --- | --- |
+| `GET /api/v1/auth/session` | Return `required` and the current role, or null when signed out. |
+| `POST /api/v1/auth/login` | Pass an admin or viewer key in the Authorization bearer header with no body. Issues an eight-hour session. |
+| `POST /api/v1/auth/logout` | Invalidate the current cookie and return 204. |
+| `GET /api/v1/devices` | Return registered computers, connection state and latest retained reading. |
+| `POST /api/v1/devices` | Admin only. Send `{"name":"Office Mac"}` to obtain a device and a one-time token with HTTP 201. |
+| `POST /api/v1/devices/ingest` | Device bearer token only. Send `{"cpu":21.5,"memory":45,"disk":72}` as percentages. Minimum interval is five seconds. |
+| `GET /api/v1/devices/{id}/history` | Select `window` of `15m`, `1h` (default), `24h` or `7d`. Returns up to 360 measurements. |
+| `POST /api/v1/devices/{id}/revoke` | Admin only. Invalidate the device credential permanently. |
+| `GET /api/v1/releases` | Return the running service, optional revision and latest 100 activation events. |
+| `POST /api/v1/releases` | Admin only. Set `action` to `deploy` or `rollback` with the full lowercase 40-character `revision`. Returns 201 only when this matches the configured revision. This records an event and never starts a deployment. |
+| `GET /api/v1/observability/traces` | Admin only. Up to 100 recent request spans when tracing is enabled. |
+| `GET /metrics` | Prometheus exposition. Use an admin bearer key in required mode. See [verification](../../docs/observability.md). |
+
 ## Failures and privacy
 
-- The API requires a loopback peer and local Host for all protected routes. If present, the browser Origin must match the scheme, host and port. The health probe is exempt. Requests that fail these checks receive 403. There is no user authentication. Other programs on the same computer can still read data and operate the API. Keep it on a trusted local machine.
+- The development API requires a loopback peer and local Host for protected routes. Required mode permits Docker peers while retaining the Host and browser origin checks. Missing credentials return 401. A denied role or origin returns 403. The health probe and compiled web assets are public within the tunnel.
 - HTTP 422 signals invalid input. HTTP 409 means a valid action cannot be completed in the current state, such as starting a second simulation. Reload the report before retrying. HTTP 429 includes `Retry-After` in seconds.
 - Failed writes never reach the stream. The sampler logs an error type, skips that observation and retries at the next tick. An unavailable history store, incident store or failed manual capture returns HTTP 503. Alert processing runs after the local sample commits, so alert failures leave saved measurements available.
 - A process snapshot expires after 15 seconds. HTTP 503 indicates that no fresh snapshot exists. Stored history can still include past readings.

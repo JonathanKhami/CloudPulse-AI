@@ -19,7 +19,12 @@ API = ROOT / "apps" / "api"
 WEB = ROOT / "apps" / "web"
 WINDOWS = os.name == "nt"
 PYTHON = API / ".venv" / ("Scripts/python.exe" if WINDOWS else "bin/python")
-PAGES = {"assistant": "AI Assistant", "costs": "Cost Optimization"}
+PAGES = {
+    "assistant": "AI Assistant",
+    "costs": "Cost Optimization",
+    "devices": "Devices",
+    "deployments": "Deployments",
+}
 
 
 def check_port(service: str, host: str, port: int) -> None:
@@ -79,6 +84,9 @@ def wait_for_api(process: subprocess.Popen, port: int, version: str) -> None:
 
 def page_ready(port: int, page: str) -> bool:
     """Verify Vite can serve the chosen example without touching user data."""
+    if page in ("devices", "deployments") or os.getenv("CLOUDPULSE_AUTH") == "required":
+        session = local_json(port, "/api/v1/auth/session")
+        return session.get("required") is True or session.get("role") == "admin"
     if page == "costs":
         data = local_json(port, "/api/v1/costs/report", body=b'{"source":"example"}')
         return data.get("source") == "example" and bool(data.get("daily"))
@@ -151,6 +159,9 @@ def main() -> int:
         help="Vite host only",
     )
     parser.add_argument("--setup", action="store_true", help="Install dependencies before starting")
+    parser.add_argument(
+        "--observe", action="store_true", help="Enable request traces and JSON logging"
+    )
     opening = parser.add_mutually_exclusive_group()
     for page, title in PAGES.items():
         opening.add_argument(
@@ -177,6 +188,8 @@ def main() -> int:
         parser.error(f"--open-{args.page} requires a local dashboard. Omit --host 0.0.0.0.")
     version = json.loads((WEB / "package.json").read_text(encoding="utf-8"))["version"]
     print(f"CloudPulse AI v{version} · {ROOT}", flush=True)
+    if args.observe:
+        os.environ["CLOUDPULSE_OBSERVABILITY"] = "1"
     check_port("dashboard", args.host, args.port)
     check_port("API", "127.0.0.1", args.api_port)
     os.environ["CLOUDPULSE_API_PORT"] = str(args.api_port)
@@ -196,7 +209,8 @@ def main() -> int:
                 "-c",
                 "import sys, fastapi, uvicorn, psutil, sqlalchemy, alembic, websockets\n"
                 "from importlib.util import find_spec\n"
-                "sys.exit(any(find_spec(m) is None for m in ('sklearn', 'numpy', 'pandas')))",
+                "deps = ('sklearn', 'numpy', 'pandas', 'opentelemetry.sdk', 'prometheus_client')\n"
+                "sys.exit(any(find_spec(m) is None for m in deps))",
             ],
             cwd=API,
             stderr=subprocess.DEVNULL,

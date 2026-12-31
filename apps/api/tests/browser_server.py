@@ -13,6 +13,7 @@ from app.storage import migrate
 
 def main() -> None:
     os.environ.pop("CLOUDPULSE_SMTP_PORT", None)
+    os.environ["CLOUDPULSE_OBSERVABILITY"] = "1"
     with TemporaryDirectory(prefix="cloudpulse-e2e-") as folder:
         directory = Path(folder)
         url = f"sqlite:///{(directory / 'metrics.sqlite3').as_posix()}"

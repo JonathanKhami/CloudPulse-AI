@@ -1,4 +1,4 @@
-# How CloudPulse AI works in Phase 6
+# How CloudPulse AI works in Phase 7
 
 **Local host** measures the computer running FastAPI. Start it on your Mac to see your Mac's performance. **Simulated data** generates a separate fleet of 24 example servers in the browser. Both views use the same React charts. **Failure Simulator** is a third data path. FastAPI calculates synthetic readings for fictional services and uses the same alert logic that evaluates the local host.
 
@@ -44,10 +44,36 @@ flowchart TB
 
 The arrows follow data toward the dashboard. The browser starts the requests. [Vite](../apps/web/vite.config.ts) forwards the local dashboard's HTTP and WebSocket requests to FastAPI on the same computer.
 
+## How a private release reaches the dashboard
+
+```mermaid
+flowchart LR
+  main["Reviewed commit"] --> checks["Tests and image checks"]
+  checks --> approval["Manual production approval"]
+  approval --> publish["GitHub Actions via OIDC"]
+  publish --> ecr["Private ECR image tagged by commit"]
+  publish --> ssm["Bounded Systems Manager command"]
+  ecr --> host["EC2 • Docker on loopback"]
+  ssm --> host
+  browser["Browser through SSM tunnel"] --> host
+  device["Enrolled device through tunnel"] --> host
+  host --> auth["Origin checks and credential policy"]
+  auth --> api["FastAPI and compiled dashboard"]
+  api --> db[("Local SQLite on encrypted disk")]
+  api --> signals["OpenTelemetry spans and JSON logs"]
+  prom["Authorized Prometheus scraper"] --> api
+```
+
+In the [AWS design](aws.md), GitHub Actions tests each change. A separate manual workflow reruns checks and waits for approval. It requests temporary credentials and publishes an immutable image tag. The release script checks that the service answers with the requested commit before recording the event. On failure it attempts to restart the previous container. Both versions must be compatible with the current database schema. Live provisioning and recovery still require an approved rehearsal.
+
+An [enrolled device](devices.md) submits a small aggregate sample to a dedicated endpoint. The API associates that credential with exactly one device, timestamps the sample and keeps its history separate from the host sampler and sandbox. The dashboard polls these records. A device can misreport its measurements. The connection indicator only describes recent delivery.
+
+[Request tracing](observability.md) attaches one trace ID to the HTTP response, OpenTelemetry server span and structured log entry. The dashboard shows the latest 100 spans in memory. A Prometheus scraper can count responses by method, route template and status across requests. Trace IDs stay out of Prometheus labels so the number of metric series stays bounded.
+
 ## Follow one real reading
 
 1. **Collect.** The [monitor](../apps/api/app/monitor.py) takes a sample at startup and every five seconds. The [collector](../apps/api/app/collector.py) reads CPU, memory, root disk usage, network counters and uptime. CPU and network rates need two observations, so a dash on startup is expected. Blocking work runs on background threads so the API can keep serving requests.
-2. **Measure the API.** [Middleware](../apps/api/app/middleware.py) counts completed CloudPulse HTTP requests, elapsed time and responses with status 400 or higher. The sample includes mean response time and error percentage. When there are no requests, both measurements are unavailable. Dashboard requests and health checks contribute to these figures. The API excludes WebSocket traffic, sandbox controls, sandbox incidents and notifications, and all anomaly and assistant routes.
+2. **Measure the API.** [Middleware](../apps/api/app/middleware.py) counts completed CloudPulse HTTP requests, elapsed time and responses with status 400 or higher. The sample includes mean response time and error percentage. When there are no requests, both measurements are unavailable. Dashboard requests and health checks contribute to these figures. The API excludes WebSocket traffic, sandbox controls, sandbox incidents and notifications, analysis, assistant, device, release, authentication, static asset and observability routes. Prometheus has separate counters for HTTP requests, including validation errors.
 3. **Save.** [SQLAlchemy](../apps/api/app/storage.py) writes the sample and removes readings more than seven days older than the newest stored observation in one transaction. Cleanup runs on each write. If a write fails, the monitor skips publishing that reading and tries again on the next tick.
 4. **Load and stream.** [The local dashboard hook](../apps/web/src/hooks/useLocalFeed.ts) requests `GET /api/v1/metrics?host=local&window=1h` for the default chart window and opens `/api/v1/metrics/stream` for live updates. The WebSocket sends the latest fresh reading and new samples as they arrive. A separate `GET /api/v1/processes` retrieves the latest process list.
 5. **Reconcile and display.** [Zod schemas](../apps/web/src/data/local.ts) validate the responses. The browser keeps newer readings that arrive while history is loading, removes duplicate timestamps and sorts the results. [Recharts](../apps/web/src/features/overview/Metrics.tsx) displays the selected interval. A history request returns up to 360 observed points, including the endpoints. A short spike can fall between points in a long window.
@@ -133,7 +159,7 @@ The cost forecast averages four prior matching weekdays. The utilization forecas
 
 The process view displays short names, IDs, CPU use and resident memory for processes the current user can read and owns on supported POSIX systems. The list stays in memory. The collector excludes command lines and environment variables. A process using two full CPU cores can reach 200% while the host chart shows utilization across all cores. These figures describe resource use. They cannot establish whether software is safe.
 
-The API listens on loopback and checks the client, host and browser origin for telemetry, the assistant and incident controls. Other programs on the same computer can still access the API and change alert rules. There is no account authentication yet. Use a trusted computer.
+The default launcher grants local administrator access after checking the peer, Host and browser origin. Other programs on the same computer can still read telemetry and change rules. Use a trusted computer. The deployment image requires [role tokens](access.md) and a private tunnel. The API checks both HTTP and WebSocket authorization. A deployment measures resources visible to its container. A Mac running the browser can send its own readings using the separate [device agent](devices.md).
 
 With `--host 0.0.0.0`, the launcher serves the browser demo fleet. Vite forwards the health check and disables the proxy for telemetry, analysis, the assistant, incident controls and the failure simulator. FastAPI still records its own machine locally. Opening a remote preview gives the browser no access to performance data from your Mac.
 
@@ -150,3 +176,6 @@ With `--host 0.0.0.0`, the launcher serves the browser demo fleet. Vite forwards
 9. In **Analytics**, compare the backtest with measured CPU use. Describe why the forecast must be fitted without access to the days used to measure its error.
 
 See the [roadmap](../ROADMAP.md), [API reference](../apps/api/README.md) and [database guide](database.md).
+
+10. In **Deployments**, run a trace check and locate the ID in Terminal. Explain how a trace identifies one request while a counter shows how often the same problem happened.
+11. In **Devices**, explain the difference between a role that reads several histories and a device credential that submits readings to just one. Describe what revocation does to earlier readings.

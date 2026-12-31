@@ -1,3 +1,4 @@
+import { AccessGate } from './components/AccessGate'
 import { Component, StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { TooltipProvider } from './components/ui/tooltip'
@@ -28,7 +29,9 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <DashboardBoundary>
       <TooltipProvider delayDuration={350}>
-        <App />
+        <AccessGate>
+          <App />
+        </AccessGate>
       </TooltipProvider>
     </DashboardBoundary>
   </StrictMode>,

@@ -14,15 +14,15 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.monitor import Monitor
 
 EXCLUDED_PATH = re.compile(
-    r"/api/v1/(?:assistant|analytics|costs|anomalies|sandbox|"
+    r"/api/v1/(?:devices|auth|releases|observability|assistant|analytics|costs|anomalies|sandbox|"
     r"incidents/sandbox|notifications/sandbox)(?:/|$)"
 )
 LOOPBACK_HOST = re.compile(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?")
 
 
-def local_request(scope: Scope) -> bool:
+def local_request(scope: Scope, *, private_tunnel: bool = False) -> bool:
     client = scope.get("client")
-    if not client or client[0] not in ("127.0.0.1", "::1"):
+    if not client or (not private_tunnel and client[0] not in ("127.0.0.1", "::1")):
         return False
     headers = Headers(scope=scope)
     hosts = headers.getlist("host")
@@ -45,11 +45,24 @@ class LocalTelemetry:
         if scope["type"] not in ("http", "websocket"):
             return await self.app(scope, receive, send)
 
-        if scope["path"] != "/health" and not local_request(scope):
+        policy = scope["app"].state.access
+        path = scope["path"]
+        static = path in ("/", "/index.html", "/pulse.svg") or path.startswith("/assets/")
+        public = path == "/health" or (static and scope.get("method") == "GET")
+        denied = None
+        if not public:
+            if not local_request(scope, private_tunnel=policy.required):
+                denied = 403
+            else:
+                denied = policy.denial(scope)
+        if denied:
             if scope["type"] == "websocket":
                 await send({"type": "websocket.close", "code": 1008})
             else:
-                error = JSONResponse({"detail": "Local same-origin access only."}, status_code=403)
+                reason = "Authentication required." if denied == 401 else "Access denied."
+                error = JSONResponse(
+                    {"detail": reason}, status_code=denied, headers={"Cache-Control": "no-store"}
+                )
                 await error(scope, receive, send)
             return
 
@@ -64,11 +77,20 @@ class LocalTelemetry:
             nonlocal status
             if message["type"] == "http.response.start":
                 status = message["status"]
-                MutableHeaders(scope=message)["Cache-Control"] = "no-store"
+                headers = MutableHeaders(scope=message)
+                headers["Cache-Control"] = "no-store"
+                if policy.required:
+                    headers["X-Content-Type-Options"] = "nosniff"
+                    headers["Referrer-Policy"] = "no-referrer"
+                    headers["Content-Security-Policy"] = (
+                        "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                        "img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; "
+                        "object-src 'none'; form-action 'self'"
+                    )
             await send(message)
 
         try:
             await self.app(scope, receive, observe)
         finally:
-            if not EXCLUDED_PATH.match(scope["path"]):
+            if not static and path != "/metrics" and not EXCLUDED_PATH.match(path):
                 monitor.traffic.record(status, 1000 * (time.perf_counter() - started))

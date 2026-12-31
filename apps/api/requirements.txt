@@ -35,8 +35,17 @@ numpy==2.5.5
     #   scikit-learn
     #   scipy
 opentelemetry-api==1.46.2
-    # via fastapi
+    # via
+    #   fastapi
+    #   opentelemetry-sdk
+    #   opentelemetry-semantic-conventions
+opentelemetry-sdk==1.46.2
+    # via cloudpulse-api (pyproject.toml)
+opentelemetry-semantic-conventions==0.67b2
+    # via opentelemetry-sdk
 pandas==3.1.2
+    # via cloudpulse-api (pyproject.toml)
+prometheus-client==0.27.0
     # via cloudpulse-api (pyproject.toml)
 psutil==7.2.2
     # via cloudpulse-api (pyproject.toml)
@@ -72,6 +81,8 @@ typing-extensions==4.16.0
     #   anyio
     #   fastapi
     #   opentelemetry-api
+    #   opentelemetry-sdk
+    #   opentelemetry-semantic-conventions
     #   psycopg
     #   pydantic
     #   pydantic-core

@@ -1,5 +1,7 @@
 import {
   LayoutDashboard,
+  MonitorSmartphone,
+  GitBranch,
   Server,
   ListTree,
   Activity,
@@ -15,6 +17,8 @@ import {
 export const pages = {
   overview: { name: 'Overview', icon: LayoutDashboard },
   infrastructure: { name: 'Infrastructure', icon: Server },
+  devices: { name: 'Devices', icon: MonitorSmartphone },
+  deployments: { name: 'Deployments', icon: GitBranch },
   processes: { name: 'Processes', icon: ListTree },
   metrics: { name: 'Live Metrics', icon: Activity },
   incidents: { name: 'Incidents', icon: TriangleAlert },
@@ -27,9 +31,12 @@ export const pages = {
 }
 export type Page = keyof typeof pages
 export const groups = [
-  { title: 'Monitoring', items: ['overview', 'infrastructure', 'metrics', 'processes', 'incidents'] },
+  {
+    title: 'Monitoring',
+    items: ['overview', 'infrastructure', 'devices', 'metrics', 'processes', 'incidents'],
+  },
   { title: 'Intelligence', items: ['assistant', 'anomalies', 'costs'] },
-  { title: 'Tools', items: ['simulator', 'analytics'] },
+  { title: 'Tools', items: ['simulator', 'analytics', 'deployments'] },
 ] as const
 export function currentPage(): Page {
   const route = location.hash.slice(1).split('?')[0]

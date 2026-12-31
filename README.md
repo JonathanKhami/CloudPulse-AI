@@ -2,11 +2,11 @@
 
 CloudPulse AI monitors a computer, detects incidents, explains alerts with citations and analyzes AWS cost exports. Investigate a live host or explore the included simulations with no cloud account or paid API key.
 
-**Phase 6 · Cost Optimization and Analytics**
+**Phase 7 · Device monitoring, private deployment and request tracing**
 
-The React dashboard and FastAPI backend run locally with SQLite. PostgreSQL with pgvector and a local language model are optional. Cost reports use a sample bill or a CSV you provide. CloudPulse has no access to your AWS account.
+The React dashboard and FastAPI backend run locally with SQLite. PostgreSQL with pgvector and a local language model are optional. Cost reports use a sample bill or a CSV you provide. Local monitoring requires no AWS credentials. The optional AWS stack has been tested with mock plans. A live deployment and rollback still need an approved account and budget.
 
-[Architecture and interview walkthrough](docs/architecture.md) · [API reference](apps/api/README.md) · [AWS costs](docs/costs.md) · [Analytics](docs/analytics.md) · [Assistant](docs/assistant.md) · [Model evaluation](docs/evaluation.md) · [Disk forecast](docs/forecast.md) · [Database](docs/database.md) · [Email previews](docs/notifications.md) · [Roadmap](ROADMAP.md)
+[Devices](docs/devices.md) · [Access](docs/access.md) · [AWS deployment](docs/aws.md) · [Tracing](docs/observability.md) · [Architecture and interview walkthrough](docs/architecture.md) · [API reference](apps/api/README.md) · [AWS costs](docs/costs.md) · [Analytics](docs/analytics.md) · [Assistant](docs/assistant.md) · [Model evaluation](docs/evaluation.md) · [Disk forecast](docs/forecast.md) · [Database](docs/database.md) · [Email previews](docs/notifications.md) · [Roadmap](ROADMAP.md)
 
 ## Run it on your Mac
 
@@ -14,17 +14,17 @@ Use Node.js 24 with npm, Python 3.12 or 3.13 and Git. If CloudPulse is already r
 
 ### Update an existing installation
 
-Run this in the folder you used for Phase 5. The example below keeps the ports used by the `CloudPulse-Assistant` installation. Updating in place keeps the same SQLite history, subject to the seven-day retention policy.
+Run this in the folder you used for Phase 6. The example below keeps the ports used by the `CloudPulse-Assistant` installation. Updating in place keeps the same SQLite history, subject to the seven-day retention policy.
 
 ```sh
 cd ~/Downloads/CloudPulse-Assistant &&
 git pull --ff-only &&
-python3 scripts/dev.py --port 3005 --api-port 8105 --open-costs
+python3 scripts/dev.py --setup --port 3005 --api-port 8105 --observe --open-deployments
 ```
 
-Wait for **Cost Optimization ready**. If a tab doesn't open automatically, open [Cost Optimization on port 3005](http://127.0.0.1:3005/#costs). Use [Analytics on port 3005](http://127.0.0.1:3005/#analytics) for reliability and incident reports. When using this command, replace ports 3000 and 8100 in the walkthroughs below with 3005 and 8105.
+Wait for **Deployments ready**. If the browser doesn't open, visit [Deployments on port 3005](http://127.0.0.1:3005/#deployments). In the walkthroughs below, replace ports 3000 and 8100 with 3005 and 8105.
 
-If your clone is in another folder, adjust the first line. Phase 5 already has the dependencies for this update. If an earlier installation is missing dependencies, add `--setup`.
+Adjust the first line if your clone is elsewhere. Use `--setup` once for the added monitoring dependencies. It also runs the database upgrade. Back up important history with the app stopped before upgrading.
 
 ### Install a fresh copy
 
@@ -32,16 +32,23 @@ If your clone is in another folder, adjust the first line. Phase 5 already has t
 cd ~/Downloads &&
 git clone https://github.com/JonathanKhami/CloudPulse-AI.git CloudPulse-AI &&
 cd CloudPulse-AI &&
-python3 scripts/dev.py --setup --open-costs
+python3 scripts/dev.py --setup --observe --open-deployments
 ```
 
 Setup installs pinned dependencies, creates a Python virtual environment and applies database migrations. A new copy starts with empty local history. To move a previous SQLite database, follow the [transfer instructions](docs/database.md#transfer-an-earlier-sqlite-database) before the first launch.
 
 Keep Terminal open. The launcher waits until the API responds with the expected version before starting Vite. The first start can take a minute. Use the link printed by the launcher if a browser tab does not open automatically. The default is [http://127.0.0.1:3000](http://127.0.0.1:3000).
 
-Press **Ctrl+C** to stop both services. On subsequent runs, use `python3 scripts/dev.py` in the project folder. Add `--open-costs` or `--open-assistant` to open a specific page. If your old browser tab still shows a planned feature, check the version and folder printed in Terminal and open the new address.
+Press **Ctrl+C** to stop both services. On subsequent runs, use `python3 scripts/dev.py` in the project folder. Add `--open-devices`, `--open-deployments`, `--open-costs` or `--open-assistant` to open a specific page. If your old browser tab still shows a planned feature, check the version and folder printed in Terminal and open the new address.
 
 The same commands work on Linux with Python venv support. In Windows PowerShell, use `py -3.13` in place of `python3`. The read-only process list requires macOS or Linux.
+
+## Trace a request and connect a device
+
+1. On **Deployments**, check for **Development build** and **Request tracing · Enabled**. Include `--observe` when starting the launcher to turn on tracing. **No releases recorded** is normal on a Mac. Local starts do not create deployment events.
+2. Click **Run trace check**. The API rejects a deliberately invalid analytics filter with HTTP 422. Find the matching trace ID in Terminal and open the 422 row for its duration. The [Prometheus exercise](docs/observability.md) also verifies that the request counter increases.
+3. Open **Devices**. Select **Add device** and follow the [agent guide](docs/devices.md) to report your own Mac or another authorized computer. Each has a unique revocable key. A connected device reports performance, not a security assessment.
+4. Test [viewer and administrator access](docs/access.md) or run the local container check. The optional [AWS guide](docs/aws.md) covers the private tunnel, estimated cost, release approval, health verification, rollback and teardown. Launching the Mac app never provisions resources.
 
 ## Review a sample AWS bill
 
@@ -172,5 +179,7 @@ The default API tests use temporary SQLite files. See the [database guide](docs/
 | `apps/web/src/features` | React and TypeScript views for local readings, the demo fleet, simulator, model evaluation, assistant and reports |
 | `apps/web/src/data` and `hooks` | Runtime validation, timeline merging, live subscriptions and demo generation |
 | `apps/api/tests`, `apps/web/tests` | API, database and browser checks |
+| `scripts/device.py`, `scripts/check_image.py` | Device reporting and deployment image verification |
+| `infra`, `.github/workflows` | Prometheus verification, Terraform, release recovery and GitHub Actions |
 
-Phase 7 will cover access control, AWS infrastructure, CI/CD and deployment checks. See the [roadmap](ROADMAP.md) for acceptance criteria.
+See the [roadmap](ROADMAP.md) for acceptance criteria and remaining live checks.

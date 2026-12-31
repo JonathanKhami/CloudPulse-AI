@@ -56,3 +56,12 @@ class StartupTests(unittest.TestCase):
             get.return_value = {"source": "example", "incidents": [{"id": "SIM-0001"}]}
             self.assertTrue(dev.page_ready(3005, "assistant"))
             get.assert_called_with(3005, "/api/v1/assistant/example/incidents")
+
+    def test_operations_pages_wait_for_the_session_endpoint(self):
+        with patch.object(dev, "local_json") as get:
+            for page in ("deployments", "devices"):
+                get.return_value = {}
+                self.assertFalse(dev.page_ready(3005, page))
+                get.return_value = {"required": True, "role": None}
+                self.assertTrue(dev.page_ready(3005, page))
+                get.assert_called_with(3005, "/api/v1/auth/session")

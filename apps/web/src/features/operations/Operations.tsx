@@ -1,3 +1,4 @@
+import { useAccess } from '@/hooks/useAccess'
 import { useState } from 'react'
 import {
   FileText,
@@ -56,6 +57,7 @@ export function Operations({
   sandbox?: boolean
   launch?: () => void
 }) {
+  const { admin } = useAccess()
   const [tab, select] = useState<Tab>('History')
   const [detail, inspect] = useState('')
   const [logId, filter] = useState('')
@@ -102,7 +104,11 @@ export function Operations({
       )}
       {data && (
         <>
-          {sandbox ? (
+          {!admin ? (
+            <p className="section-note">
+              Viewer access · Only admins can change rules, acknowledge incidents or run simulations.
+            </p>
+          ) : sandbox ? (
             <Simulator data={data} api={api} inspect={inspect} edit={edit} />
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-3">

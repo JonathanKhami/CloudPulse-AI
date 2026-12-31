@@ -1,3 +1,4 @@
+import { useAccess } from '@/hooks/useAccess'
 import { useState } from 'react'
 import {
   ArrowRight,
@@ -199,6 +200,7 @@ export function Detail({
   close: () => void
   logs: () => void
 }) {
+  const { admin } = useAccess()
   const difference = (later: string, earlier: string) =>
     elapsed((Date.parse(later) - Date.parse(earlier)) / 1000)
   const timeline = [
@@ -242,7 +244,7 @@ export function Detail({
             ),
         )}
       </ol>
-      {item.status !== 'resolved' && (
+      {admin && item.status !== 'resolved' && (
         <p className="section-note">
           Acknowledging records that you’ve seen this incident. Recovery closes it automatically.
         </p>
@@ -261,7 +263,7 @@ export function Detail({
         <Button variant="outline" onClick={logs}>
           Related logs <ArrowUpRight />
         </Button>
-        {item.status === 'open' && (
+        {admin && item.status === 'open' && (
           <Button onClick={() => api.ack(item.id)} disabled={api.busy || api.offline}>
             <ClipboardCheck />
             Acknowledge
@@ -273,6 +275,7 @@ export function Detail({
 }
 
 export function Rules({ data, edit }: { data: Report; edit: (rule: Rule) => void }) {
+  const { admin } = useAccess()
   return (
     <>
       <div className="ops-tools">
@@ -287,8 +290,9 @@ export function Rules({ data, edit }: { data: Report; edit: (rule: Rule) => void
           <button
             key={rule.metric}
             className="ops-row rule-row"
+            disabled={!admin}
             onClick={() => edit(rule)}
-            aria-label={'Edit ' + short + ' rule'}
+            aria-label={admin ? 'Edit ' + short + ' rule' : undefined}
           >
             <span className="flex items-center gap-2 font-medium">
               <Icon color={color} size={17} />
@@ -304,7 +308,7 @@ export function Rules({ data, edit }: { data: Report; edit: (rule: Rule) => void
             <span className={rule.enabled ? 'text-emerald-300' : 'text-muted-foreground'}>
               {rule.enabled ? 'Enabled' : 'Off'}
             </span>
-            <Pencil size={15} />
+            {admin && <Pencil size={15} />}
           </button>
         )
       })}

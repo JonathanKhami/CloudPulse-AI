@@ -1,6 +1,8 @@
+import { useAccess } from '@/hooks/useAccess'
 import { useEffect, useState, type ReactNode } from 'react'
 import {
   ArrowUpRight,
+  LogOut,
   Bell,
   BookOpen,
   ChevronDown,
@@ -98,7 +100,7 @@ function Sidebar({
       {!collapsed && (
         <>
           {health}
-          <small>v0.6.0</small>
+          <small>v0.7.0</small>
         </>
       )}
     </span>
@@ -177,6 +179,7 @@ export function Shell({
   onSearch: () => void
 }) {
   const health = useHealth()
+  const access = useAccess()
   const local = source === 'local'
   const [collapsed, setCollapsed] = useState(false)
   const [drawer, setDrawer] = useState(false)
@@ -277,7 +280,12 @@ export function Shell({
             <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} K</kbd>
           </button>
           <span className="grow" />
-          {page === 'simulator' ? (
+          {page === 'devices' || page === 'deployments' ? (
+            <span className="sim-label local-source">
+              <Laptop size={15} />
+              API workspace
+            </span>
+          ) : page === 'simulator' ? (
             <button onClick={showGuide} className="sim-label">
               <FlaskConical size={14} />
               Simulation only
@@ -388,7 +396,13 @@ export function Shell({
             </DropdownMenuTrigger>
             <DropdownMenuContent sideOffset={11} align="end" className="w-48">
               <DropdownMenuLabel>
-                {local ? (
+                {access.protected ? (
+                  access.admin ? (
+                    'Admin'
+                  ) : (
+                    'Viewer · read only'
+                  )
+                ) : local ? (
                   'Local workspace'
                 ) : (
                   <>
@@ -405,11 +419,17 @@ export function Shell({
                 <CircleHelp />
                 Dashboard guide
               </DropdownMenuItem>
+              {access.protected && (
+                <DropdownMenuItem onSelect={access.logout}>
+                  <LogOut />
+                  Sign out
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         </header>
         <main id="content" tabIndex={-1}>
-          {page === 'costs' || page === 'analytics' ? (
+          {page === 'costs' || page === 'analytics' || page === 'devices' || page === 'deployments' ? (
             <ReportingPage page={page} local={local} />
           ) : (
             children
@@ -419,12 +439,18 @@ export function Shell({
       {help && (
         <Modal
           title="Dashboard guide"
-          description="CloudPulse AI · Phase 6"
+          description="CloudPulse AI · Phase 7"
           onClose={() => setHelp(false)}
         >
           <section className="space-y-3 text-sm leading-relaxed text-muted-foreground">
             {localAllowed && (
               <>
+                <h2>Devices and deployments</h2>
+                <p>
+                  Devices shows the computers enrolled with this API. Deployments lists verified running
+                  revisions and recent request traces. Both pages use the connected API even in demo
+                  mode.
+                </p>
                 <h2>Cost Optimization</h2>
                 <p>
                   Explore the sample AWS bill or import an authorized CSV on this computer. Select a

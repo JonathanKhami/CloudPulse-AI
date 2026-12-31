@@ -72,6 +72,12 @@ To verify retrieval, start CloudPulse with `--postgres` and request the [example
 docker compose exec -T db sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT scope, count(*), min(public.vector_dims(embedding)) AS dimensions FROM assistant_vectors GROUP BY scope;"'
 ```
 
+## Device and release history
+
+[Migration 0004](../apps/api/migrations/versions/0004_fleet_releases.py) creates `devices`, `device_readings` and `releases` on both engines. Each device has its own identifier and a digest of its random token. The ingest transaction verifies the active token, enforces the minimum interval, inserts a server-timestamped reading and removes expired samples. The API returns at most 360 readings per chart. Revocation removes the digest. The device name and registration remain for the history view.
+
+A release event records the running service, action, Git revision and UTC time. The newest 100 events persist across restarts. Authentication sessions and request traces are memory-only. Back up the database before a rollout. Switching the container image leaves the migrated schema in place.
+
 ## What a transaction protects
 
 The [incident service](../apps/api/app/incident_service.py) takes a lock, reads the snapshot, applies a change and commits the updated state as one transaction. PostgreSQL additionally locks the row with `SELECT FOR UPDATE`. SQLite relies on the service lock in the one API worker. This design keeps restarts simple for a single host. A larger deployment would benefit from separate indexed tables for incidents and log events so a status change would not require rewriting a whole snapshot.
@@ -103,7 +109,7 @@ The PostgreSQL tests create and clean up isolated schemas, each with its own mig
 
 ## Operations and limitations
 
-- The local API has no user authentication. Other programs on this computer can access incident history, previews and rule controls. Use a trusted computer.
+- The default local API grants administrator privileges to loopback clients. See [access controls](access.md) for required mode. Other programs on this computer can access incident history, previews and rule controls. Use a trusted computer.
 - Stop the launcher first. Then `docker compose down` from the project root removes the container and retains the data volume.
 - A password in `.env` initializes an empty PostgreSQL volume. Editing that file alone cannot change the password in an existing volume. Keep your original file or deliberately rotate the database password before changing it.
 - If startup fails, check `docker compose logs --tail 50 db`. Use `docker compose config -q` for validation because the full configuration can print secrets.

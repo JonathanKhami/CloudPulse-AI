@@ -1,0 +1,13 @@
+# Allow only deployable Python sources and prebuilt browser assets.
+**
+!apps/api/alembic.ini
+!apps/api/requirements.txt
+!apps/api/app/*.py
+!apps/api/app/routes/*.py
+!apps/api/migrations/*.py
+!apps/api/migrations/versions/*.py
+!apps/web/dist/index.html
+!apps/web/dist/pulse.svg
+!apps/web/dist/assets/*.js
+!apps/web/dist/assets/*.css
+!apps/web/dist/assets/*.woff2

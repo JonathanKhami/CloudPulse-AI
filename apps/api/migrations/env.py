@@ -3,6 +3,8 @@
 import sqlalchemy as sa
 from alembic import context
 
+from app import devices  # noqa: F401 - register fleet tables
+from app.routes import releases  # noqa: F401 - register release history
 from app.storage import database_url, metadata
 
 

@@ -106,6 +106,9 @@ async def send_samples(socket: WebSocket, monitor: Monitor) -> None:
     try:
         while True:
             previous = await monitor.next_sample(previous)
+            if socket.app.state.access.role(socket.scope) is None:
+                await socket.close(code=1008, reason="Sign in again.")
+                return
             async with asyncio.timeout(INTERVAL):
                 await socket.send_text(previous.model_dump_json())
     except WebSocketDisconnect:

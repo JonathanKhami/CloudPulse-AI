@@ -148,7 +148,7 @@ export default function LocalDashboard({ page, go: visit, changeSource }: Dashbo
           <p className="section-note">
             {feed.failed
               ? 'Check that the local API is running.'
-              : 'The collector samples your computer every five seconds.'}
+              : 'The collector samples the computer running the API every five seconds.'}
           </p>
           <Button variant="outline" onClick={useDemo}>
             <FlaskConical />
@@ -184,7 +184,7 @@ export default function LocalDashboard({ page, go: visit, changeSource }: Dashbo
           {page === 'processes' && (
             <>
               <p className="section-note">
-                Processes your account can read. Select a row to inspect a snapshot. Process names and
+                Processes the API account can read. Select a row to inspect a snapshot. Process names and
                 IDs stay in memory.
               </p>
               <ProcessTable tasks={tasks} onSelect={select} />

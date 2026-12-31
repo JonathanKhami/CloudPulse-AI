@@ -1,6 +1,6 @@
 # CloudPulse AI roadmap
 
-**Phases 1–6 are implemented.** Phases 7 and 8 are planned.
+**Phase 7 is in progress.** Phases 1–6 are implemented. The Phase 7 code and local checks are ready. Live AWS acceptance remains open. Phase 8 is planned.
 
 Each section lists the checks that show a phase is complete. Keep simulated and observed data distinguishable throughout the project. Report measurements only when someone can reproduce them.
 
@@ -57,6 +57,10 @@ Reproduce the [cost example](docs/costs.md) and [analytics report](docs/analytic
 - Generate historical performance, service reliability and incident frequency reports. Confirm that exported CSV rows match the selected filters and date range.
 
 ## Phase 7 · AWS deployment, Terraform and CI/CD
+
+The [access checks](docs/access.md), [device guide](docs/devices.md), [Prometheus exercise](docs/observability.md) and [AWS runbook](docs/aws.md) cover local verification. Terraform tests use mock resources. The release script is tested with simulated host commands. Neither provisions AWS.
+
+**Pending live verification** requires an approved account and cost review, a reviewed real Terraform plan, production environment protection, a successful release through GitHub Actions, verification of health and timeline events, and a rollback on a disposable stack followed by cleanup.
 
 - Require authentication and role-based access before exposing monitoring beyond localhost. Verify that unauthorized clients cannot read metrics or use restricted actions.
 - Monitor multiple authorized devices. Confirm that each device has a distinct identity, history and connection status.
