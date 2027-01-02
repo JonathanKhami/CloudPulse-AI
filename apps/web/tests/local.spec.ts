@@ -32,7 +32,7 @@ async function mockHost(page: Page, age = 0) {
     historyCalls: 0,
   }
   await page.route('**/health', (route) =>
-    route.fulfill({ json: { status: 'ok', service: 'cloudpulse-api', version: '0.7.0' } }),
+    route.fulfill({ json: { status: 'ok', service: 'cloudpulse-api', version: '0.8.0' } }),
   )
   await page.route('**/api/v1/metrics?*', (route) => {
     fixture.historyCalls++

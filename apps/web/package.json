@@ -1,6 +1,6 @@
 {
   "name": "@cloudpulse/web",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -12,6 +12,7 @@
     "lint": "eslint .",
     "test": "vitest run src",
     "test:e2e": "playwright test",
+    "test:demo": "playwright test --config playwright.demo.config.ts",
     "preview": "vite preview"
   },
   "dependencies": {

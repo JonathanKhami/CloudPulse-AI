@@ -2,12 +2,14 @@ import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 
 from app import __version__, access
 from app.assistant import Assistant
 from app.collector import Collector
 from app.detection import AnalysisService
 from app.incident_service import IncidentService
+from app.inputs import invalid_input
 from app.middleware import LocalTelemetry
 from app.monitor import Monitor
 from app.notifications import router as notification_router
@@ -26,7 +28,10 @@ from app.routes import (
 from app.storage import Store
 
 
-def create_app(database_url: str | None = None) -> FastAPI:
+def create_app(database_url: str | None = None, *, demo: bool = False) -> FastAPI:
+    if demo and database_url is None:
+        raise ValueError("A demo requires a separate database.")
+
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         store = await asyncio.to_thread(Store, database_url)
@@ -38,9 +43,11 @@ def create_app(database_url: str | None = None) -> FastAPI:
             application.state.assistant = Assistant(store)
             monitor = Monitor(await asyncio.to_thread(Collector), store, service.observe)
             application.state.monitor = monitor
-            await monitor.sample()
+            if not demo:
+                await monitor.sample()
             async with asyncio.TaskGroup() as tasks:
-                tasks.create_task(monitor.run())
+                if not demo:
+                    tasks.create_task(monitor.run())
                 tasks.create_task(service.run())
                 try:
                     yield
@@ -56,7 +63,10 @@ def create_app(database_url: str | None = None) -> FastAPI:
         title="CloudPulse AI",
         version=__version__,
         description=(
-            "Read observations from the machine running this API. "
+            "Temporary sandbox with synthetic incidents, cited reports and local request traces. "
+            "Host monitoring and device enrollment are disabled."
+            if demo
+            else "Read observations from the machine running this API. "
             "Subscribe at /api/v1/metrics/stream over WebSocket for live JSON samples. "
             "Manage local alerts or run isolated synthetic failures in the sandbox. "
             "Review local anomaly scores or replay a separate labeled benchmark. "
@@ -65,15 +75,18 @@ def create_app(database_url: str | None = None) -> FastAPI:
         ),
         lifespan=lifespan,
     )
+    application.add_exception_handler(RequestValidationError, invalid_input)
     application.state.access = policy
-    application.state.revision = releases.current_revision()
+    application.state.revision = None if demo else releases.current_revision()
     application.add_middleware(LocalTelemetry)
     application.include_router(access.router)
     application.include_router(releases.router, prefix="/api/v1")
     application.include_router(health.router)
-    application.include_router(metrics.router, prefix="/api/v1")
+    if not demo:
+        # No manual sampling, live stream, process list or device enrollment in a demo.
+        application.include_router(metrics.router, prefix="/api/v1")
+        application.include_router(devices.router, prefix="/api/v1")
     application.include_router(incidents.router, prefix="/api/v1")
-    application.include_router(devices.router, prefix="/api/v1")
     application.include_router(costs.router, prefix="/api/v1")
     application.include_router(analytics.router, prefix="/api/v1")
     application.include_router(assistant.router, prefix="/api/v1")

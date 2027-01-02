@@ -1,9 +1,9 @@
 import type { Processes } from '@/data/local'
 import type { SelectedTask } from '@/features/local/Processes'
-import { useState } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
 import { AppWindow, ArrowRight, SearchIcon, Server, TriangleAlert } from 'lucide-react'
 import { Modal } from './Controls'
-import { pages, type Page } from './navigation'
+import { demoMode, pages, type Page } from './navigation'
 import { fleet, incidents } from '@/data/fleet'
 import type { Selection } from '@/features/incidents/Events'
 
@@ -21,9 +21,36 @@ export function Search({
   showTask?: (item: SelectedTask) => void
 }) {
   const [query, setQuery] = useState('')
+  const input = useRef<HTMLInputElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+
+  function move(event: KeyboardEvent<HTMLElement>) {
+    if (
+      event.nativeEvent.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    )
+      return
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+    const items = Array.from(list.current?.querySelectorAll('button') ?? [])
+    if (items.length === 0) return
+    event.preventDefault()
+    const current = event.currentTarget
+    if (current === input.current) {
+      items[event.key === 'ArrowDown' ? 0 : items.length - 1].focus()
+    } else {
+      const index = items.findIndex((button) => button === current)
+      const next = items[index + (event.key === 'ArrowDown' ? 1 : -1)]
+      if (next) next.focus()
+      else input.current?.focus()
+    }
+  }
+
   const results = [
     ...Object.entries(pages)
-      .filter(([id]) => showTask || id !== 'processes')
+      .filter(([id]) => (showTask || id !== 'processes') && (!demoMode || id !== 'devices'))
       .map(([id, p]) => ({
         name: p.name,
         icon: p.icon,
@@ -68,6 +95,7 @@ export function Search({
       <div className="flex items-center gap-2 rounded-md border bg-background px-3 focus-within:border-blue-400">
         <SearchIcon size={17} className="text-muted-foreground" />
         <input
+          ref={input}
           aria-label="Search CloudPulse"
           className="h-10 min-w-0 grow text-sm outline-none"
           type="search"
@@ -75,6 +103,8 @@ export function Search({
           placeholder={showTask ? 'Search by name or PID' : 'Search by name or incident ID'}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return
+            move(event)
             if (event.key === 'Enter') {
               event.preventDefault()
               results[0]?.choose()
@@ -82,15 +112,22 @@ export function Search({
           }}
         />
       </div>
-      <div className="h-[min(44vh,350px)] overflow-y-auto">
+      <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
+        <span role="status">
+          {results.length} {results.length === 1 ? 'result' : 'results'}
+        </span>
+        <span>↑ ↓ to move · Enter to open</span>
+      </div>
+      <div ref={list} className="h-[min(44vh,350px)] overflow-y-auto">
         {results.map(({ icon: Icon, name, meta, choose }) => (
           <button
             key={name + meta}
             onClick={choose}
-            className="flex w-full items-center gap-2 rounded-md px-2 py-2.5 text-left text-sm hover:bg-accent"
+            onKeyDown={move}
+            className="flex w-full items-center gap-2 rounded-md px-2 py-2.5 text-left text-sm hover:bg-accent focus-visible:-outline-offset-2 focus-visible:bg-accent"
           >
             <Icon size={16} className="text-muted-foreground" />
-            {name}
+            <span className="min-w-0 wrap-anywhere">{name}</span>
             <small className="ml-auto text-muted-foreground">{meta}</small>
             <ArrowRight size={14} />
           </button>

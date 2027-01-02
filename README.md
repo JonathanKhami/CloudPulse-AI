@@ -1,49 +1,65 @@
 # CloudPulse AI
 
-CloudPulse AI monitors a computer, detects incidents, explains alerts with citations and analyzes AWS cost exports. Investigate a live host or explore the included simulations with no cloud account or paid API key.
+[![CI](https://github.com/JonathanKhami/CloudPulse-AI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/JonathanKhami/CloudPulse-AI/actions/workflows/ci.yml)
 
-**Phase 7 · Device monitoring, private deployment and request tracing**
+CloudPulse AI monitors computer performance, detects sustained failures and explains incidents with citations to the underlying readings, logs and runbooks. You can also compare alert rules with an Isolation Forest or analyze an AWS cost export.
 
-The React dashboard and FastAPI backend run locally with SQLite. PostgreSQL with pgvector and a local language model are optional. Cost reports use a sample bill or a CSV you provide. Local monitoring requires no AWS credentials. The optional AWS stack has been tested with mock plans. A live deployment and rollback still need an approved account and budget.
+**[Try the free demo](docs/demo.md)** · [Architecture and trade-offs](docs/architecture.md) · [Security review](docs/security.md) · [API reference](apps/api/README.md) · [Roadmap](ROADMAP.md)
 
-[Devices](docs/devices.md) · [Access](docs/access.md) · [AWS deployment](docs/aws.md) · [Tracing](docs/observability.md) · [Architecture and interview walkthrough](docs/architecture.md) · [API reference](apps/api/README.md) · [AWS costs](docs/costs.md) · [Analytics](docs/analytics.md) · [Assistant](docs/assistant.md) · [Model evaluation](docs/evaluation.md) · [Disk forecast](docs/forecast.md) · [Database](docs/database.md) · [Email previews](docs/notifications.md) · [Roadmap](ROADMAP.md)
+![CloudPulse dashboard with a simulated fleet, performance charts, server health and recent incidents](docs/overview.png)
+
+The dashboard uses React and TypeScript. FastAPI stores readings in SQLite by default. PostgreSQL with pgvector and a local language model are optional. The AWS infrastructure has been checked with mock plans. A live deployment and rollback still require an approved AWS account and budget.
 
 ## Run it on your Mac
 
-Use Node.js 24 with npm, Python 3.12 or 3.13 and Git. If CloudPulse is already running, press **Ctrl+C** in its Terminal window. Wait for the `%` prompt before pasting commands.
+Install Node.js 24 with npm, Python 3.12 or 3.13 and Git. The demo runs on your computer without AWS credentials, Docker or a paid AI key. If CloudPulse is running, press **Control+C** in its Terminal window and wait for the `%` prompt.
 
 ### Update an existing installation
 
-Run this in the folder you used for Phase 6. The example below keeps the ports used by the `CloudPulse-Assistant` installation. Updating in place keeps the same SQLite history, subject to the seven-day retention policy.
+Use your project folder on the first line. This example uses the original Mac download location.
 
 ```sh
 cd ~/Downloads/CloudPulse-Assistant &&
 git pull --ff-only &&
-python3 scripts/dev.py --setup --port 3005 --api-port 8105 --observe --open-deployments
+python3 scripts/dev.py --setup --demo --port 3005 --api-port 8105
 ```
-
-Wait for **Deployments ready**. If the browser doesn't open, visit [Deployments on port 3005](http://127.0.0.1:3005/#deployments). In the walkthroughs below, replace ports 3000 and 8100 with 3005 and 8105.
-
-Adjust the first line if your clone is elsewhere. Use `--setup` once for the added monitoring dependencies. It also runs the database upgrade. Back up important history with the app stopped before upgrading.
 
 ### Install a fresh copy
 
 ```sh
 cd ~/Downloads &&
-git clone https://github.com/JonathanKhami/CloudPulse-AI.git CloudPulse-AI &&
+git clone https://github.com/JonathanKhami/CloudPulse-AI.git &&
 cd CloudPulse-AI &&
-python3 scripts/dev.py --setup --observe --open-deployments
+python3 scripts/dev.py --demo
 ```
 
-Setup installs pinned dependencies, creates a Python virtual environment and applies database migrations. A new copy starts with empty local history. To move a previous SQLite database, follow the [transfer instructions](docs/database.md#transfer-an-earlier-sqlite-database) before the first launch.
+### Run the walkthrough
 
-Keep Terminal open. The launcher waits until the API responds with the expected version before starting Vite. The first start can take a minute. Use the link printed by the launcher if a browser tab does not open automatically. The default is [http://127.0.0.1:3000](http://127.0.0.1:3000).
+The launcher installs missing dependencies on first use. Use `--setup` after an update. Keep Terminal open and wait for **Demo ready**. If a tab doesn't open, use the exact link next to that message. The demo chooses free ports when the requested ones are busy.
 
-Press **Ctrl+C** to stop both services. On subsequent runs, use `python3 scripts/dev.py` in the project folder. Add `--open-devices`, `--open-deployments`, `--open-costs` or `--open-assistant` to open a specific page. If your old browser tab still shows a planned feature, check the version and folder printed in Terminal and open the new address.
+1. In **Failure Simulator**, click **Start simulation**. A fictional worker goes offline for 15 seconds. Watch the incident open and resolve.
+2. Select **Ask assistant** to check the timeline against the cited logs.
+3. In **Deployments**, click **Simulate failed release**, then **Roll back to v1**. This browser exercise never contacts AWS. **Run trace check** shows a real request to the local API.
 
-The same commands work on Linux with Python venv support. In Windows PowerShell, use `py -3.13` in place of `python3`. The read-only process list requires macOS or Linux.
+Demo mode skips computer monitoring, device enrollment and email delivery. **Control+C** stops both servers and removes the temporary database and inbox on normal shutdown. Existing monitoring history stays separate. See the [demo guide](docs/demo.md) for the expected timings and model results.
+
+### Switch to live monitoring
+
+Stop the demo. In the same folder, start the regular app with tracing enabled.
+
+```sh
+python3 scripts/dev.py --port 3005 --api-port 8105 --observe --open-deployments
+```
+
+Wait for **Deployments ready** and use the printed link. The regular app measures the computer running FastAPI and saves readings locally. It can show CPU and memory use per process. It cannot tell you whether software is safe. Back up important history before applying database migrations. See [transferring an existing database](docs/database.md#transfer-an-earlier-sqlite-database) when changing folders.
+
+For ordinary starts, use `python3 scripts/dev.py`. Add `--open-devices`, `--open-deployments`, `--open-costs` or `--open-assistant` to open a page. Links below assume ports 3000 and 8100. Replace them with your dashboard and API ports if you changed them.
+
+Linux needs Python venv support. In Windows PowerShell, use `py -3.13` in place of `python3`. The read-only process list requires macOS or Linux.
 
 ## Trace a request and connect a device
+
+The following steps use the regular app.
 
 1. On **Deployments**, check for **Development build** and **Request tracing · Enabled**. Include `--observe` when starting the launcher to turn on tracing. **No releases recorded** is normal on a Mac. Local starts do not create deployment events.
 2. Click **Run trace check**. The API rejects a deliberately invalid analytics filter with HTTP 422. Find the matching trace ID in Terminal and open the 422 row for its duration. The [Prometheus exercise](docs/observability.md) also verifies that the request counter increases.
@@ -78,9 +94,9 @@ Open [AI Assistant](http://127.0.0.1:3000/#assistant). The **Example** shows a s
 3. Ask **What should I check?** Download the Markdown report to keep its timeline and sources. For your own cases, open a saved incident in **Incidents** or **Failure Simulator** and select **Ask assistant**.
 4. To try **Draft with local AI**, follow the [optional Ollama setup](docs/assistant.md#optional-local-ai-drafting-on-a-mac). The model selects a summary, a possible explanation and a check from approved sentences. CloudPulse validates each choice and attaches the original citations. If the model is unavailable or returns an invalid draft, the evidence report remains available.
 
-![CloudPulse AI Assistant showing a cited report for a simulated outage and its five sources](docs/assistant.png)
+![CloudPulse AI Assistant showing the resolved sandbox outage, timeline and four verified sources](docs/assistant.png)
 
-The screenshot shows an optional local AI draft tested with SmolLM2 135M through llama.cpp and PostgreSQL with pgvector. The default evidence report works without a model.
+The screenshot shows the evidence report for a completed sandbox run. This report works without a language model.
 
 The assistant can explain stored incidents. It cannot change alerts, execute shell commands or restart services. Free-form questions stay out of model prompts. See the [assistant guide](docs/assistant.md) for the limits of retrieval and how the app handles missing logs.
 
@@ -114,7 +130,7 @@ For a second experiment, choose **CPU spike**. Set the threshold to 100% using *
 
 ## Monitor your computer
 
-Choose **Local host** and open **Incidents** to review your actual computer's alerts. These rules are independent of sandbox rules. The source menu remembers your choice within the tab.
+In the regular app, choose **Local host** and open **Incidents** to review your actual computer's alerts. These rules are independent of sandbox rules. The source menu remembers your choice within the tab.
 
 | Control | What to try |
 | --- | --- |
@@ -133,13 +149,11 @@ A single breach starts a count. Repeated qualifying readings open one incident. 
 4. Click **Live** to freeze the current view. Resume to load missed measurements. The refresh button reads the latest stored history. The collector keeps running even if you pause, close the browser or switch data sources.
 5. Open the source menu and choose **Simulated data**. Change environments, filter the infrastructure table and follow a sample incident to its server. Click the menu again to return to **Local host**. Your choice lasts for this browser tab.
 
-![Simulated data view with server health, charts, example incidents and infrastructure](docs/overview.png)
-
-The screenshot shows the simulated fleet. The browser generates all its readings and incidents. The API connection indicator checks a running service. The separate Failure Simulator uses the local API and its own sandbox history.
+The screenshot at the top shows the simulated fleet. The browser generates all its readings and incidents. The API connection indicator checks a running service. The separate Failure Simulator uses the local API and its own sandbox history.
 
 ## Where the data goes
 
-The FastAPI service reads local operating system counters every five seconds with psutil. SQLAlchemy writes host and API metrics to the selected database. React loads existing samples over HTTP and adds new ones from a WebSocket. The frontend flags stale data and reconnects after a dropped stream. Recharts displays the most recent measurements available for the chosen window.
+In the regular app, the FastAPI service reads local operating system counters every five seconds with psutil. SQLAlchemy writes host and API metrics to the selected database. React loads existing samples over HTTP and adds new ones from a WebSocket. The frontend flags stale data and reconnects after a dropped stream. Recharts displays the most recent measurements available for the chosen window.
 
 - **SQLite** is the default. History lives in `apps/api/.data/metrics.sqlite3`. Each new sample removes records more than seven days older than the newest observation. Larger time windows use at most 360 representative stored points per history query, so brief peaks can be missed.
 - **PostgreSQL** is available with Docker Desktop. Stop the app, start Docker Desktop and run `python3 scripts/dev.py --postgres` after setup. Use that flag each time you want this database. It has a separate history. From the project root, `docker compose stop db` stops the database while keeping its data.
@@ -149,7 +163,7 @@ The FastAPI service reads local operating system counters every five seconds wit
 
 ## Verify your installation
 
-With the app running, open [API health](http://127.0.0.1:8100/health), [metrics history](http://127.0.0.1:8100/api/v1/metrics?host=local&window=15m) or the [interactive API docs](http://127.0.0.1:8100/docs). The health response reports whether FastAPI is running. Check the timestamps in history to confirm collection. Restart with the same database and confirm earlier readings remain.
+With the regular app running, open [API health](http://127.0.0.1:8100/health), [metrics history](http://127.0.0.1:8100/api/v1/metrics?host=local&window=15m) or the [interactive API docs](http://127.0.0.1:8100/docs). The health response reports whether FastAPI is running. Check the timestamps in history to confirm collection. Restart with the same database and confirm earlier readings remain.
 
 Run the automated checks from the project root in a second Terminal after setup.
 
@@ -157,16 +171,17 @@ Run the automated checks from the project root in a second Terminal after setup.
 python3 -m unittest discover -s scripts
 (cd apps/api && .venv/bin/python -m pytest && .venv/bin/ruff check . ../../scripts && .venv/bin/ruff format --check . ../../scripts)
 (cd apps/web && npm test && npm run lint && npm run build)
-(cd apps/web && npx playwright install chromium && npm run test:e2e)
+(cd apps/web && npx playwright install chromium && npm run test:e2e && npm run test:demo)
 ```
 
-The default API tests use temporary SQLite files. See the [database guide](docs/database.md) to exercise PostgreSQL too. Browser tests start Vite on port 3200 and a disposable FastAPI service on port 8210 with a temporary SQLite database and inbox. They use real incident routes for the timed outage and controlled responses for connection failures. The normal installation and its credentials remain separate.
+The default API tests use temporary SQLite files. See the [database guide](docs/database.md) to exercise PostgreSQL too. Browser tests start Vite on port 3200 and a disposable FastAPI service on port 8210 with a temporary SQLite database and inbox. They use real incident routes for the timed outage and controlled responses for connection failures. The separate demo test uses ports 3210 and 8220 to launch the actual demo and check the incident, cited report, release rehearsal and local trace. The tests keep the normal installation and its credentials separate.
 
 ## Troubleshooting
 
+- **No new tab** — look for **Demo ready** in Terminal and open the exact URL it prints. A normal launch without an opening option prints **Dashboard ready** and waits for you to open it. Check the folder and version at startup if a previous tab still shows a planned feature.
 - **Port already in use** — stop the previous launcher or run `python3 scripts/dev.py --port 3100 --api-port 8110` and open [http://127.0.0.1:3100](http://127.0.0.1:3100). The API links above then use port 8110.
 - **Local metrics unavailable** — check Terminal for startup errors. Run `python3 scripts/dev.py --setup` again if dependencies changed. The dashboard can still show the simulated fleet.
-- **Only simulated data is available** — open the local URL on the same computer that runs the launcher. A shared preview cannot read your Mac. The old standalone HTML demo has no live collector.
+- **Only simulated data is available** — stop the demo and run without `--demo`. Open the local URL on the computer that runs the launcher. A shared preview cannot read your Mac. The old standalone HTML demo has no live collector.
 - **Missing measurements** — CPU and network rates need two readings. Some OS counters or processes may be inaccessible. Permission changes and administrator access are unnecessary for normal use.
 
 ## Project layout

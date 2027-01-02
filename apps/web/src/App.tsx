@@ -5,6 +5,7 @@ import { Layers, Pause, Play, RefreshCw } from 'lucide-react'
 import { Shell } from './components/Shell'
 import {
   currentPage,
+  demoMode,
   localAllowed,
   pages,
   type DashboardProps,
@@ -35,12 +36,19 @@ type FilterPreset = 'healthy' | 'alerts' | 'uptime' | undefined
 
 function App() {
   const [source, setSource] = useState<Source>(() =>
-    localAllowed && sessionStorage.getItem('source') !== 'simulated' ? 'local' : 'simulated',
+    !demoMode && localAllowed && sessionStorage.getItem('source') !== 'simulated'
+      ? 'local'
+      : 'simulated',
   )
   const [route, setRoute] = useState<{ page: Page; preset?: FilterPreset }>(() => ({
     page: currentPage(),
   }))
-  const page = route.page === 'processes' && source === 'simulated' ? 'overview' : route.page
+  const page =
+    demoMode && route.page === 'devices'
+      ? 'simulator'
+      : route.page === 'processes' && source === 'simulated'
+        ? 'overview'
+        : route.page
   function go(next: Page, preset?: FilterPreset) {
     if (page !== next) history.pushState(null, '', '#' + next)
     setRoute({ page: next, preset })
@@ -147,6 +155,30 @@ function DemoDashboard({
       elapsed={elapsed}
       openIncident={openEvent}
       onSearch={() => setSearch(true)}
+      dialogs={
+        <>
+          {search && (
+            <Search
+              onClose={() => setSearch(false)}
+              go={go}
+              select={(target) => {
+                setSearch(false)
+                setSelection(target)
+              }}
+            />
+          )}
+          {selection && (
+            <Details
+              selected={selection}
+              servers={servers}
+              start={start}
+              onClose={() => setSelection(null)}
+              openEvent={openEvent}
+              openServer={openServer}
+            />
+          )}
+        </>
+      }
     >
       <div className="page-heading">
         <div className="flex items-center gap-3">
@@ -217,8 +249,10 @@ function DemoDashboard({
       )}
       {page === 'metrics' && (
         <p className="section-note">
-          Simulated readings across {visible.length} servers. Select Local host when running locally to
-          view recorded measurements.
+          Simulated readings across {visible.length} servers.
+          {demoMode
+            ? ' The demo runs without sampling your computer.'
+            : ' Select Local host when running locally to view recorded measurements.'}
         </p>
       )}
       {chartPage && <Charts data={data} range={range} onRange={setRange} />}
@@ -260,6 +294,11 @@ function DemoDashboard({
           <div>
             <h2>Demo preferences</h2>
             <p className="section-note mt-2">These settings apply until you reload the dashboard.</p>
+            {demoMode && (
+              <p className="section-note mt-2">
+                This demo uses simulated data. Stopping the demo server clears its sandbox history.
+              </p>
+            )}
           </div>
           <div className="preference">
             Automatic updates
@@ -303,26 +342,6 @@ function DemoDashboard({
             Restore defaults
           </Button>
         </section>
-      )}
-      {search && (
-        <Search
-          onClose={() => setSearch(false)}
-          go={go}
-          select={(target) => {
-            setSearch(false)
-            setSelection(target)
-          }}
-        />
-      )}
-      {selection && (
-        <Details
-          selected={selection}
-          servers={servers}
-          start={start}
-          onClose={() => setSelection(null)}
-          openEvent={openEvent}
-          openServer={openServer}
-        />
       )}
     </Shell>
   )

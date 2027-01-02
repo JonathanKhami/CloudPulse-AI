@@ -2,14 +2,15 @@
 
 import os
 import re
+from collections.abc import Iterator
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app.routes.incidents import no_body, no_query
+from app.inputs import CONTROL_LIMIT, no_body, no_query, require_json
 from app.storage import metadata
 
 SERVICE = "cloudpulse-api"
@@ -23,7 +24,22 @@ releases = sa.Table(
     sa.Column("time", sa.DateTime(timezone=True), nullable=False),
     sa.CheckConstraint("action IN ('deploy','rollback')", name="valid_release_action"),
 )
-router = APIRouter(prefix="/releases", tags=["Deployments"], dependencies=[Depends(no_query)])
+router = APIRouter(
+    prefix="/releases",
+    tags=["Deployments"],
+    dependencies=[Depends(no_query)],
+    responses={503: {"description": "Release storage unavailable"}},
+)
+
+
+def database(request: Request) -> Iterator[sa.Engine]:
+    try:
+        yield request.app.state.monitor.store.engine
+    except (sa.exc.SQLAlchemyError, ValidationError):
+        raise HTTPException(503, "Release storage unavailable.") from None
+
+
+Database = Annotated[sa.Engine, Depends(database)]
 
 
 def current_revision() -> str | None:
@@ -52,8 +68,8 @@ class History(BaseModel):
 
 
 @router.get("", dependencies=[Depends(no_body)])
-def history(request: Request) -> History:
-    with request.app.state.monitor.store.engine.connect() as connection:
+def history(request: Request, db: Database) -> History:
+    with db.connect() as connection:
         rows = connection.execute(sa.select(releases).order_by(releases.c.id.desc()).limit(100))
         events = []
         for row in rows.mappings():
@@ -65,13 +81,13 @@ def history(request: Request) -> History:
     return History(service=SERVICE, revision=request.app.state.revision, events=events)
 
 
-@router.post("", status_code=201)
-def record(request: Request, activation: Activation) -> Release:
+@router.post("", status_code=201, dependencies=[Depends(require_json)], max_body_size=CONTROL_LIMIT)
+def record(request: Request, db: Database, activation: Activation) -> Release:
     if not request.app.state.revision or request.app.state.revision != activation.revision:
         raise HTTPException(409, "Only the running revision can be recorded.")
     now = datetime.now(UTC)
     values = dict(service=SERVICE, time=now, **activation.model_dump())
-    with request.app.state.monitor.store.engine.begin() as conn:
+    with db.begin() as conn:
         key = conn.execute(releases.insert().values(**values)).inserted_primary_key[0]
         conn.execute(releases.delete().where(releases.c.id <= key - 100))
     return Release(id=key, **values)

@@ -1,6 +1,7 @@
 """Start the local API and dashboard together. Stop both with Ctrl+C."""
 
 import argparse
+import errno
 import json
 import os
 import secrets
@@ -27,7 +28,9 @@ PAGES = {
 }
 
 
-def check_port(service: str, host: str, port: int) -> None:
+def check_port(
+    service: str, host: str, port: int, *, fallback: bool = False, avoid: int = 0
+) -> int:
     """Catch an older running copy before setup, migrations or printing links."""
     with socket.socket() as sock:
         if not WINDOWS:
@@ -35,7 +38,16 @@ def check_port(service: str, host: str, port: int) -> None:
         try:
             sock.bind((host, port))
             sock.listen()
+            return sock.getsockname()[1]
         except OSError as error:
+            if fallback and error.errno == errno.EADDRINUSE:
+                alternative = check_port(service, host, 0)
+                if alternative == avoid:
+                    # Never let a fallback claim the second service's requested port.
+                    alternative = check_port(service, host, 0)
+                if alternative != avoid:
+                    print(f"Port {port} is busy. Using {alternative} for the demo {service}.")
+                    return alternative
             sys.exit(
                 f"Cannot start the {service} on port {port} ({error.strerror}). "
                 "If CloudPulse is already running, press Ctrl+C in its Terminal and retry, "
@@ -84,7 +96,10 @@ def wait_for_api(process: subprocess.Popen, port: int, version: str) -> None:
 
 def page_ready(port: int, page: str) -> bool:
     """Verify Vite can serve the chosen example without touching user data."""
-    if page in ("devices", "deployments") or os.getenv("CLOUDPULSE_AUTH") == "required":
+    if (
+        page in ("devices", "deployments", "simulator", "overview")
+        or os.getenv("CLOUDPULSE_AUTH") == "required"
+    ):
         session = local_json(port, "/api/v1/auth/session")
         return session.get("required") is True or session.get("role") == "admin"
     if page == "costs":
@@ -123,12 +138,15 @@ def stop(process: subprocess.Popen) -> None:
         process.wait()
 
 
-def setup(npm: str) -> None:
+def setup(npm: str, *, reinstall_web: bool = True) -> None:
     """Install only pinned project dependencies in the project directory."""
     if sys.version_info < (3, 12):  # noqa: UP036 - checked before creating the venv
         sys.exit("Python 3.12 or newer is required.")
-    print("Installing dashboard dependencies…", flush=True)
-    subprocess.run([npm, "ci"], cwd=WEB, check=True)
+    # npm ci replaces node_modules. Don't disturb a working dashboard to add Python packages.
+    if reinstall_web or not (WEB / "node_modules/vite/package.json").is_file():
+        print("Installing dashboard dependencies…", flush=True)
+        subprocess.run([npm, "ci"], cwd=WEB, check=True)
+    print("Installing API dependencies…", flush=True)
     if not PYTHON.is_file():
         subprocess.run([sys.executable, "-m", "venv", ".venv"], cwd=API, check=True)
     subprocess.run(
@@ -150,6 +168,43 @@ def start_postgres() -> None:
     subprocess.run(["docker", "compose", "up", "-d", "--wait", "db"], cwd=ROOT, check=True)
 
 
+def dependencies_ready() -> bool:
+    if not (WEB / "node_modules/vite/package.json").is_file() or not PYTHON.is_file():
+        return False
+    return (
+        subprocess.run(
+            [
+                PYTHON,
+                "-c",
+                "from importlib.util import find_spec\n"
+                "deps = ('fastapi', 'uvicorn', 'psutil', 'sqlalchemy', 'alembic', 'websockets', "
+                "'sklearn', 'numpy', 'pandas', 'opentelemetry.sdk', 'prometheus_client')\n"
+                "raise SystemExit(any(find_spec(m) is None for m in deps))",
+            ],
+            cwd=API,
+            stderr=subprocess.DEVNULL,
+        ).returncode
+        == 0
+    )
+
+
+def show_page(port: int, page: str) -> None:
+    url = f"http://127.0.0.1:{port}/#{page}"
+    title = {"simulator": "Demo", "overview": "Dashboard", **PAGES}[page]
+    print(f"{title} ready · {url}", flush=True)
+    print("Keep this window open. Press Ctrl+C to stop CloudPulse.", flush=True)
+    if page == "overview":
+        return
+    if page == "simulator":
+        print("Click Start simulation to try the 15-second sandbox outage.", flush=True)
+    try:
+        opened = webbrowser.open_new_tab(url)
+    except (webbrowser.Error, OSError):
+        opened = False
+    if not opened:
+        print("Open the link above in your browser.", flush=True)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -163,6 +218,13 @@ def main() -> int:
         "--observe", action="store_true", help="Enable request traces and JSON logging"
     )
     opening = parser.add_mutually_exclusive_group()
+    opening.add_argument(
+        "--demo",
+        dest="page",
+        action="store_const",
+        const="simulator",
+        help="Open the temporary local sandbox. Install missing dependencies on first use.",
+    )
     for page, title in PAGES.items():
         opening.add_argument(
             f"--open-{page}",
@@ -184,38 +246,28 @@ def main() -> int:
         or args.port == args.api_port
     ):
         parser.error("Select two different port numbers between 1 and 65535.")
-    if args.page and (args.host != "127.0.0.1" or os.getenv("CLOUDPULSE_PREVIEW") == "1"):
+    demo = args.page == "simulator"
+    preview = args.host != "127.0.0.1" or os.getenv("CLOUDPULSE_PREVIEW") == "1"
+    if demo and (preview or args.postgres):
+        parser.error("--demo uses loopback and temporary SQLite. Omit --host and --postgres.")
+    if args.page and preview:
         parser.error(f"--open-{args.page} requires a local dashboard. Omit --host 0.0.0.0.")
     version = json.loads((WEB / "package.json").read_text(encoding="utf-8"))["version"]
     print(f"CloudPulse AI v{version} · {ROOT}", flush=True)
     if args.observe:
         os.environ["CLOUDPULSE_OBSERVABILITY"] = "1"
-    check_port("dashboard", args.host, args.port)
-    check_port("API", "127.0.0.1", args.api_port)
+    args.port = check_port("dashboard", args.host, args.port, fallback=demo, avoid=args.api_port)
+    args.api_port = check_port("API", "127.0.0.1", args.api_port, fallback=demo, avoid=args.port)
     os.environ["CLOUDPULSE_API_PORT"] = str(args.api_port)
 
     npm = shutil.which("npm.cmd" if WINDOWS else "npm")
     if not npm or not shutil.which("node"):
         sys.exit("Install Node.js 24 with npm, then reopen your terminal.")
-    if args.setup:
-        setup(npm)
-    if not (WEB / "node_modules/vite/package.json").is_file():
-        sys.exit("Frontend dependencies are missing. Run 'npm ci' in apps/web.")
-    if (
-        not PYTHON.is_file()
-        or subprocess.run(
-            [
-                PYTHON,
-                "-c",
-                "import sys, fastapi, uvicorn, psutil, sqlalchemy, alembic, websockets\n"
-                "from importlib.util import find_spec\n"
-                "deps = ('sklearn', 'numpy', 'pandas', 'opentelemetry.sdk', 'prometheus_client')\n"
-                "sys.exit(any(find_spec(m) is None for m in deps))",
-            ],
-            cwd=API,
-            stderr=subprocess.DEVNULL,
-        ).returncode
-    ):
+    ready = not args.setup and dependencies_ready()
+    if args.setup or (demo and not ready):
+        setup(npm, reinstall_web=args.setup)
+        ready = dependencies_ready()
+    if not ready:
         sys.exit("Run python3 scripts/dev.py --setup to install or update project dependencies.")
 
     if args.postgres:
@@ -223,16 +275,21 @@ def main() -> int:
         os.environ["CLOUDPULSE_DB"] = "postgres"
     if args.host == "0.0.0.0":
         os.environ["CLOUDPULSE_PREVIEW"] = "1"
-    subprocess.run([PYTHON, "-m", "alembic", "upgrade", "head"], cwd=API, check=True)
+    if demo:
+        os.environ["CLOUDPULSE_DEMO"] = "1"
+        os.environ.pop("CLOUDPULSE_REVISION", None)
+        print("Temporary demo · No host sampling. Demo history clears when you stop.", flush=True)
+    else:
+        os.environ.pop("CLOUDPULSE_DEMO", None)
+        subprocess.run([PYTHON, "-m", "alembic", "upgrade", "head"], cwd=API, check=True)
+        print("The API records local system metrics. Process lists stay in memory.", flush=True)
     print("Starting CloudPulse AI · Stop with Ctrl+C", flush=True)
-    print(
-        "The API records local system metrics while running. Process lists stay in memory.",
-        flush=True,
-    )
     servers = {
         "FastAPI": (
             API,
-            [
+            [PYTHON, "-m", "app.demo", "--port", str(args.api_port)]
+            if demo
+            else [
                 PYTHON,
                 "-m",
                 "uvicorn",
@@ -266,7 +323,7 @@ def main() -> int:
             if name == "FastAPI":
                 wait_for_api(processes[name], args.api_port, version)
         deadline = time.monotonic() + 60
-        pending = args.page
+        pending = args.page or (None if preview else "overview")
         while True:
             for name, process in processes.items():
                 if (code := process.poll()) is not None:
@@ -277,18 +334,12 @@ def main() -> int:
                     return code
             if pending:
                 if page_ready(args.port, pending):
-                    url = f"http://127.0.0.1:{args.port}/#{pending}"
-                    print(f"{PAGES[pending]} ready · {url}", flush=True)
+                    show_page(args.port, pending)
                     pending = None
-                    try:
-                        opened = webbrowser.open_new_tab(url)
-                    except (webbrowser.Error, OSError):
-                        opened = False
-                    if not opened:
-                        print("Open the link above in your browser.", flush=True)
                 elif time.monotonic() >= deadline:
                     print(
-                        f"{PAGES[pending]} did not respond in 60 seconds. Check the logs above.",
+                        f"Dashboard did not respond on port {args.port} in 60 seconds. "
+                        "Check the logs above.",
                         flush=True,
                     )
                     pending = None

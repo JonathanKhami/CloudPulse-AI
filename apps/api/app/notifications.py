@@ -14,13 +14,15 @@ from tempfile import NamedTemporaryFile
 from threading import Lock
 from typing import TYPE_CHECKING, Literal
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
+
+from app.inputs import no_body, no_query
 
 if TYPE_CHECKING:
     from app.incident_engine import Incident
 
-router = APIRouter(tags=["Notifications"])
+router = APIRouter(tags=["Notifications"], dependencies=[Depends(no_body), Depends(no_query)])
 logger = logging.getLogger(__name__)
 
 type Source = Literal["local", "sandbox"]

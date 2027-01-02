@@ -12,6 +12,8 @@ import {
 import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/Controls'
+import { demoMode } from '@/components/navigation'
+import { Rehearsal } from './Rehearsal'
 import { cn } from '@/lib/utils'
 
 const sha = z.string().regex(/^[0-9a-f]{40}$/)
@@ -150,7 +152,7 @@ function TraceViewer({ data, refresh }: { data: z.infer<typeof telemetry>; refre
           </h2>
           <p className="mt-2 text-xs leading-5 text-muted-foreground">
             {data.enabled
-              ? 'Inspect up to 100 recent HTTP requests. The trace check sends one invalid analytics filter to trigger a safe 422 response.'
+              ? 'Inspect up to 100 real requests to this API. The trace check sends one invalid analytics filter to trigger a safe 422 response.'
               : 'Restart the launcher with --observe to capture requests in memory and log their trace IDs in Terminal.'}
           </p>
         </div>
@@ -303,7 +305,8 @@ export default function Deployments({ admin }: { admin: boolean }) {
                 [
                   GitCommitHorizontal,
                   'Running revision',
-                  snapshot.release.revision?.slice(0, 12) ?? 'Development build',
+                  snapshot.release.revision?.slice(0, 12) ??
+                    (demoMode ? 'Temporary demo' : 'Development build'),
                 ],
                 [
                   Activity,
@@ -321,7 +324,7 @@ export default function Deployments({ admin }: { admin: boolean }) {
               </div>
             ))}
           </section>
-          <Timeline data={snapshot.release} />
+          {demoMode ? <Rehearsal /> : <Timeline data={snapshot.release} />}
           {snapshot.activity && <TraceViewer data={snapshot.activity} refresh={refresh} />}
         </>
       )}

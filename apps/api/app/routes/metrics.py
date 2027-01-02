@@ -5,10 +5,19 @@ import platform
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.inputs import no_body, no_query, unique_filters
 from app.monitor import INTERVAL, Monitor
 from app.schemas import History, Host, ProcessList, Sample
 from app.storage import RETENTION
@@ -43,7 +52,11 @@ class HistoryQuery(BaseModel):
         return start, end
 
 
-@router.get("/metrics", responses={503: {"description": "Storage unavailable"}})
+@router.get(
+    "/metrics",
+    dependencies=[Depends(no_body), Depends(unique_filters)],
+    responses={503: {"description": "Storage unavailable"}},
+)
 async def history(request: Request, query: Annotated[HistoryQuery, Query()]) -> History:
     """Read up to 360 stored observations in time order. Bounds are inclusive.
 
@@ -92,7 +105,11 @@ async def sample_now(request: Request) -> Sample:
     return sample
 
 
-@router.get("/processes", responses={503: {"description": "No recent process snapshot"}})
+@router.get(
+    "/processes",
+    dependencies=[Depends(no_body), Depends(no_query)],
+    responses={503: {"description": "No recent process snapshot"}},
+)
 async def processes(request: Request) -> ProcessList:
     """Read the latest in-memory process snapshot. Process names and PIDs are never persisted."""
     monitor: Monitor = request.app.state.monitor
@@ -120,6 +137,9 @@ async def send_samples(socket: WebSocket, monitor: Monitor) -> None:
 @router.websocket("/metrics/stream")
 async def updates(socket: WebSocket) -> None:
     """One-way, latest-only JSON feed. Also watch for disconnects between ticks."""
+    if socket.query_params:
+        await socket.close(code=1008, reason="The stream accepts no query parameters.")
+        return
     monitor: Monitor = socket.app.state.monitor
     await socket.accept()
     if not monitor.fresh:

@@ -10,20 +10,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from app import incident_engine as engine
 from app.incident_engine import Report, Rule, RunRequest, Source
 from app.incident_service import Change, Conflict, IncidentService
+from app.inputs import CONTROL_LIMIT, no_body, no_query, require_json
 
 logger = logging.getLogger(__name__)
-
-
-async def no_query(request: Request) -> None:
-    if request.query_params:
-        raise HTTPException(422, "This operation accepts no query parameters.")
-
-
-async def no_body(request: Request) -> None:
-    async for chunk in request.stream():
-        if chunk:
-            raise HTTPException(422, "This operation does not take a request body.")
-
 
 router = APIRouter(
     tags=["Incidents"],
@@ -52,7 +41,9 @@ async def report(request: Request, source: Source) -> Report:
     return await apply(request, source)
 
 
-@router.put("/incidents/{source}/rules")
+@router.put(
+    "/incidents/{source}/rules", dependencies=[Depends(require_json)], max_body_size=CONTROL_LIMIT
+)
 async def configure(request: Request, source: Source, rule: Rule) -> Report:
     """Replace one threshold rule for this source."""
     if (source == "local" and rule.metric == "availability") or (
@@ -74,7 +65,7 @@ async def acknowledge(
     )
 
 
-@router.post("/sandbox/start")
+@router.post("/sandbox/start", dependencies=[Depends(require_json)], max_body_size=CONTROL_LIMIT)
 async def start(request: Request, scenario: RunRequest) -> Report:
     """Start a timed, mathematical simulation against a predefined fictitious service."""
     return await apply(request, "sandbox", lambda s, now: engine.start(s, scenario, now))

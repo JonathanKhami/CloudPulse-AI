@@ -2,6 +2,11 @@ import { useEffect, useState } from 'react'
 
 export function useHealth() {
   const [health, setHealth] = useState<'Checking API' | 'API connected' | 'API offline'>('Checking API')
+  const [attempt, setAttempt] = useState(0)
+  function checkHealth() {
+    setHealth('Checking API')
+    setAttempt((previous) => previous + 1)
+  }
   useEffect(() => {
     let active = true
     let timer: number
@@ -23,11 +28,13 @@ export function useHealth() {
       }
     }
     void poll()
+    window.addEventListener('online', checkHealth)
     return () => {
+      window.removeEventListener('online', checkHealth)
       active = false
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [])
-  return health
+  }, [attempt])
+  return { health, checkHealth }
 }

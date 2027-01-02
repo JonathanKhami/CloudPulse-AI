@@ -34,7 +34,7 @@ def local_request(scope: Scope, *, private_tunnel: bool = False) -> bool:
     scheme = "https" if scope["scheme"] in ("https", "wss") else "http"
     if origins and origins != [f"{scheme}://{hosts[0]}"]:
         return False
-    return headers.get("sec-fetch-site") in (None, "same-origin", "none")
+    return headers.getlist("sec-fetch-site") in ([], ["same-origin"], ["none"])
 
 
 class LocalTelemetry:

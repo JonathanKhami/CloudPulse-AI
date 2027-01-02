@@ -65,3 +65,39 @@ class StartupTests(unittest.TestCase):
                 get.return_value = {"required": True, "role": None}
                 self.assertTrue(dev.page_ready(3005, page))
                 get.assert_called_with(3005, "/api/v1/auth/session")
+
+    def test_demo_avoids_a_busy_port_without_stopping_its_owner(self):
+        with dev.socket.socket() as owner:
+            owner.bind(("127.0.0.1", 0))
+            owner.listen()
+            port = owner.getsockname()[1]
+            with self.assertRaisesRegex(SystemExit, "Ctrl\\+C"):
+                dev.check_port("dashboard", "127.0.0.1", port)
+            with redirect_stdout(io.StringIO()):
+                new_port = dev.check_port("dashboard", "127.0.0.1", port, fallback=True)
+            self.assertNotEqual(port, new_port)
+            self.assertEqual(owner.getsockname()[1], port)
+
+    def test_demo_prints_a_link_even_if_the_browser_cannot_open(self):
+        with (
+            patch.object(dev.webbrowser, "open_new_tab", side_effect=OSError) as browser,
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            dev.show_page(3005, "simulator")
+            link = "http://127.0.0.1:3005/#simulator"
+            browser.assert_called_once_with(link)
+            self.assertIn(f"Demo ready · {link}", output.getvalue())
+            self.assertIn("Ctrl+C", output.getvalue())
+            dev.show_page(3005, "overview")
+            browser.assert_called_once()
+            self.assertIn("Dashboard ready", output.getvalue())
+
+    def test_demo_rejects_conflicting_modes(self):
+        for flags in (["--host", "0.0.0.0"], ["--postgres"], ["--open-costs"]):
+            with (
+                patch("sys.argv", ["dev.py", "--demo", *flags]),
+                redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit) as exc,
+            ):
+                dev.main()
+            self.assertEqual(exc.exception.code, 2)

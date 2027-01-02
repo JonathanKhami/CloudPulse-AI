@@ -81,6 +81,7 @@ export function Modal({
   wide?: boolean
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
+  const opener = useRef<HTMLElement | null>(null)
   return (
     <Dialog
       open
@@ -89,7 +90,16 @@ export function Modal({
       }}
     >
       <DialogContent
+        onCloseAutoFocus={(event) => {
+          // These controlled dialogs have no Radix trigger. Only restore focus
+          // if the user hasn't moved to another dialog or a different page.
+          if (document.activeElement === document.body && opener.current?.isConnected) {
+            event.preventDefault()
+            opener.current.focus({ preventScroll: true })
+          }
+        }}
         onOpenAutoFocus={(event) => {
+          if (document.activeElement instanceof HTMLElement) opener.current = document.activeElement
           // The first chart control is a tooltip. Focus the heading instead
           // so it doesn't cover the title or consume the first Escape key.
           if (wide && heading.current) {

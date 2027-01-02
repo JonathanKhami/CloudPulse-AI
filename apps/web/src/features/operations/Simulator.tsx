@@ -15,6 +15,7 @@ import {
   FlaskConical,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { demoMode } from '@/components/navigation'
 import { Choice } from '@/components/Controls'
 import { cn } from '@/lib/utils'
 import {
@@ -128,10 +129,18 @@ export function Simulator({
   edit: (rule: Rule) => void
 }) {
   const { run, incidents, readings } = data
-  const [mode, choose] = useState<Scenario>(run?.metric ?? data.last_run?.metric ?? 'cpu')
-  const [target, select] = useState<Service>(run?.service ?? data.last_run?.service ?? services[0])
+  const [mode, choose] = useState<Scenario>(
+    run?.metric ?? data.last_run?.metric ?? (demoMode ? 'availability' : 'cpu'),
+  )
+  const [target, select] = useState<Service>(
+    run?.service ?? data.last_run?.service ?? (demoMode ? 'worker-sandbox' : services[0]),
+  )
   const [seconds, duration] = useState(
-    run ? String(Math.round((Date.parse(run.ends_at) - Date.parse(run.started_at)) / 1000)) : '30',
+    run
+      ? String(Math.round((Date.parse(run.ends_at) - Date.parse(run.started_at)) / 1000))
+      : demoMode
+        ? '15'
+        : '30',
   )
   const metric = run?.metric ?? mode
   const service = run?.service ?? target
@@ -151,172 +160,198 @@ export function Simulator({
         Date.parse(i.started_at) >= Date.parse(readings[0]?.time ?? ''),
     )
   return (
-    <div className="lab">
-      <section className="panel lab-controls">
-        <div className="flex items-center justify-between">
-          <h2>Choose a failure</h2>
-          <span className="flex items-center gap-1.5 text-xs text-emerald-300">
-            <ShieldCheck size={15} />
-            Isolated
-          </span>
-        </div>
-        <div className="scenario-grid">
-          {scenarios.map((key) => {
-            const { icon: Icon, label, color } = signals[key]
-            return (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={metric === key}
-                disabled={disabled}
-                onClick={() => choose(key)}
-              >
-                <Icon size={17} color={color} />
-                {label}
-                {key === metric && <Check className="ml-auto text-blue-400" size={15} />}
-              </button>
-            )
-          })}
-        </div>
-        <div className="lab-options">
+    <>
+      {demoMode && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-400/25 bg-blue-400/5 px-5 py-4">
           <div>
-            <span>Service</span>
-            {run ? (
-              <b>{service}</b>
-            ) : (
-              <Choice<Service>
-                name="Service"
-                choices={services}
-                value={service}
-                onChange={select}
-                icon={Server}
-              />
-            )}
+            <h2>Incident walkthrough</h2>
+            <p className="mt-1 text-[13px] leading-5 text-muted-foreground">
+              {event?.status === 'resolved'
+                ? 'Recovery recorded. Check the incident timeline and citations in the assistant.'
+                : run
+                  ? 'Watch the readings below. An alert opens when the configured rule is met.'
+                  : 'Start a simulation, watch for an alert, then investigate the recovery. This session clears on exit.'}
+            </p>
           </div>
-          <div>
-            <span>Duration</span>
-            {run ? (
-              <b>{Math.round((Date.parse(run.ends_at) - Date.parse(run.started_at)) / 1000)} seconds</b>
-            ) : (
-              <Choice
-                name="Duration"
-                choices={['15', '30', '60', '120']}
-                value={seconds}
-                label={(v) => v + ' seconds'}
-                onChange={duration}
-                icon={Timer}
-              />
-            )}
-          </div>
-        </div>
-        {run ? (
-          <Button
-            disabled={api.busy || api.offline}
-            onClick={() => api.stop()}
-            className="w-full border border-rose-400/35 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
-          >
-            <Square size={15} fill="currentColor" />
-            Stop simulation
-          </Button>
-        ) : (
-          <Button
-            disabled={disabled}
-            onClick={() => api.start(metric, service, Number(seconds))}
-            className="w-full"
-          >
-            <Play size={15} fill="currentColor" />
-            Start simulation
-          </Button>
-        )}
-      </section>
-      <section className="panel lab-watch">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2">
-            <Activity size={18} className="text-blue-400" />
-            Simulation monitor
-          </h2>
-          {api.offline ? (
-            <span className="text-amber-300">Disconnected</span>
-          ) : run ? (
-            <Countdown end={run.ends_at} />
-          ) : (
-            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Radio size={15} />
-              {showTrace ? 'Last run' : 'Ready'}
-            </span>
+          {event && (
+            <Button asChild variant="outline">
+              <a href={'#assistant?source=sandbox&incident=' + event.id}>
+                <Sparkle />
+                Ask assistant
+              </a>
+            </Button>
           )}
         </div>
-        {showTrace ? (
-          <Trace data={data} metric={metric} />
-        ) : (
-          <div className="lab-flow">
-            <div className="flex items-center justify-center">
-              <span>
-                <Marker color={signals[metric].color} size={23} />
-              </span>
-              <i />
-              <span className="lab-core">
-                <Server size={32} />
-              </span>
-              <i />
-              <span>
-                <BellRing size={22} className="text-violet-400" />
-              </span>
-            </div>
-            <strong>{service}</strong>
-            <p>Generates sample values every two seconds.</p>
-          </div>
-        )}
-        <div className="lab-summary">
-          <div>
-            <Workflow size={17} className="text-blue-400" />
-            <span>
-              {!rule.enabled
-                ? 'This rule is off'
-                : (metric === 'availability'
-                    ? 'Down'
-                    : signals[metric].short + ' ≥ ' + measure(metric, rule.threshold)) +
-                  ' for ' +
-                  rule.consecutive +
-                  ' consecutive ' +
-                  (rule.consecutive === 1 ? 'reading' : 'readings')}
+      )}
+      <div className="lab">
+        <section className="panel lab-controls">
+          <div className="flex items-center justify-between">
+            <h2>Choose a failure</h2>
+            <span className="flex items-center gap-1.5 text-xs text-emerald-300">
+              <ShieldCheck size={15} />
+              Isolated
             </span>
-            <button onClick={() => edit(rule)} className="ml-auto text-blue-400 hover:underline">
-              Edit rule
-            </button>
           </div>
-          <div role="status">
-            {run ? (
-              <Sparkle size={17} className="text-amber-300" />
-            ) : (
-              <FlaskConical size={17} className="text-violet-400" />
-            )}
-            {event ? (
-              <button
-                className="flex min-w-0 flex-wrap items-center gap-2 text-left hover:text-blue-300"
-                onClick={() => inspect(event.id)}
-              >
-                {event.id} · {signals[event.metric].label}
-                <span
-                  className={cn(
-                    'capitalize',
-                    event.status === 'resolved' ? 'text-emerald-300' : 'text-amber-300',
-                  )}
+          <div className="scenario-grid">
+            {scenarios.map((key) => {
+              const { icon: Icon, label, color } = signals[key]
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={metric === key}
+                  disabled={disabled}
+                  onClick={() => choose(key)}
                 >
-                  {event.status}
-                </span>
-                <ChevronRight size={15} />
-              </button>
+                  <Icon size={17} color={color} />
+                  {label}
+                  {key === metric && <Check className="ml-auto text-blue-400" size={15} />}
+                </button>
+              )
+            })}
+          </div>
+          <div className="lab-options">
+            <div>
+              <span>Service</span>
+              {run ? (
+                <b>{service}</b>
+              ) : (
+                <Choice<Service>
+                  name="Service"
+                  choices={services}
+                  value={service}
+                  onChange={select}
+                  icon={Server}
+                />
+              )}
+            </div>
+            <div>
+              <span>Duration</span>
+              {run ? (
+                <b>
+                  {Math.round((Date.parse(run.ends_at) - Date.parse(run.started_at)) / 1000)} seconds
+                </b>
+              ) : (
+                <Choice
+                  name="Duration"
+                  choices={['15', '30', '60', '120']}
+                  value={seconds}
+                  label={(v) => v + ' seconds'}
+                  onChange={duration}
+                  icon={Timer}
+                />
+              )}
+            </div>
+          </div>
+          {run ? (
+            <Button
+              disabled={api.busy || api.offline}
+              onClick={() => api.stop()}
+              className="w-full border border-rose-400/35 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
+            >
+              <Square size={15} fill="currentColor" />
+              Stop simulation
+            </Button>
+          ) : (
+            <Button
+              disabled={disabled}
+              onClick={() => api.start(metric, service, Number(seconds))}
+              className="w-full"
+            >
+              <Play size={15} fill="currentColor" />
+              Start simulation
+            </Button>
+          )}
+        </section>
+        <section className="panel lab-watch">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2">
+              <Activity size={18} className="text-blue-400" />
+              Simulation monitor
+            </h2>
+            {api.offline ? (
+              <span className="text-amber-300">Disconnected</span>
             ) : run ? (
-              'Checking incoming samples…'
-            ) : showTrace ? (
-              'Run complete. No incident for this rule.'
+              <Countdown end={run.ends_at} />
             ) : (
-              'Your computer and live services are unaffected.'
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Radio size={15} />
+                {showTrace ? 'Last run' : 'Ready'}
+              </span>
             )}
           </div>
-        </div>
-      </section>
-    </div>
+          {showTrace ? (
+            <Trace data={data} metric={metric} />
+          ) : (
+            <div className="lab-flow">
+              <div className="flex items-center justify-center">
+                <span>
+                  <Marker color={signals[metric].color} size={23} />
+                </span>
+                <i />
+                <span className="lab-core">
+                  <Server size={32} />
+                </span>
+                <i />
+                <span>
+                  <BellRing size={22} className="text-violet-400" />
+                </span>
+              </div>
+              <strong>{service}</strong>
+              <p>Generates sample values every two seconds.</p>
+            </div>
+          )}
+          <div className="lab-summary">
+            <div>
+              <Workflow size={17} className="text-blue-400" />
+              <span>
+                {!rule.enabled
+                  ? 'This rule is off'
+                  : (metric === 'availability'
+                      ? 'Down'
+                      : signals[metric].short + ' ≥ ' + measure(metric, rule.threshold)) +
+                    ' for ' +
+                    rule.consecutive +
+                    ' consecutive ' +
+                    (rule.consecutive === 1 ? 'reading' : 'readings')}
+              </span>
+              <button onClick={() => edit(rule)} className="ml-auto text-blue-400 hover:underline">
+                Edit rule
+              </button>
+            </div>
+            <div role="status">
+              {run ? (
+                <Sparkle size={17} className="text-amber-300" />
+              ) : (
+                <FlaskConical size={17} className="text-violet-400" />
+              )}
+              {event ? (
+                <button
+                  className="flex min-w-0 flex-wrap items-center gap-2 text-left hover:text-blue-300"
+                  onClick={() => inspect(event.id)}
+                >
+                  {event.id} · {signals[event.metric].label}
+                  <span
+                    className={cn(
+                      'capitalize',
+                      event.status === 'resolved' ? 'text-emerald-300' : 'text-amber-300',
+                    )}
+                  >
+                    {event.status}
+                  </span>
+                  <ChevronRight size={15} />
+                </button>
+              ) : run ? (
+                'Checking incoming samples…'
+              ) : showTrace ? (
+                'Run complete. No incident for this rule.'
+              ) : (
+                'Your computer and live services are unaffected.'
+              )}
+            </div>
+          </div>
+        </section>
+      </div>
+    </>
   )
 }

@@ -1,6 +1,6 @@
-# CloudPulse API 0.7.0
+# CloudPulse API 0.8.0
 
-The API measures the computer running the Python process. It records one snapshot at startup and another every five seconds, even when no browser is open. Switching the dashboard to simulated data changes what the browser displays. To stop collection, stop the API with Ctrl+C.
+In normal mode the API measures the computer running the Python process. It records one snapshot at startup and another every five seconds, even when no browser is open. Switching the dashboard to simulated data changes what the browser displays. To stop collection, stop the API with Ctrl+C.
 
 ## Start locally
 
@@ -19,6 +19,12 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8100 --no-proxy-headers -
 Keep a single worker. Each worker would otherwise run its own sampler, maintain separate request counts and write to the same database. Bind to loopback and leave proxy header trust off.
 
 By default the store is SQLite at `apps/api/.data/metrics.sqlite3`. For an existing Compose database, set `CLOUDPULSE_DB=postgres` in the root `.env` before migrating and starting the API. Process environment variables override `.env`. The two databases have separate histories. PostgreSQL connection errors leave that backend selected.
+
+## Temporary demo
+
+From the project root, run `python3 scripts/dev.py --demo`. The [walkthrough](../../docs/demo.md) opens on loopback. Use the ports printed at startup if the defaults are busy. The demo uses its own SQLite database and email inbox and removes both on normal shutdown. SMTP is disabled.
+
+The API skips the host sampler and omits local metrics, live WebSocket, process and device routes. The sandbox, assistant, local request traces and Prometheus `/metrics` remain available. The browser release rehearsal makes no deployment requests. The demo has no configured revision, so an otherwise valid admin `POST /api/v1/releases` returns HTTP 409. The remaining examples describe the regular API.
 
 ## Explore the API
 
@@ -217,8 +223,10 @@ The default launcher uses local access. The deployment server requires two keys 
 ## Failures and privacy
 
 - The development API requires a loopback peer and local Host for protected routes. Required mode permits Docker peers while retaining the Host and browser origin checks. Missing credentials return 401. A denied role or origin returns 403. The health probe and compiled web assets are public within the tunnel.
+- Send JSON with a single `Content-Type: application/json` header. Rule changes, simulation starts, device JSON and release events accept up to 1 KiB. Assistant requests allow 2 KiB. Cost reports allow 3 MiB of JSON with at most 1 MiB of CSV content. Exceeding a request body limit returns HTTP 413. An unsupported JSON media type returns HTTP 415.
+- Supply each report filter once. Omit bodies on reads and extra query parameters. Validation errors omit submitted values and field names. See the [security review](../../docs/security.md) for regression checks.
 - HTTP 422 signals invalid input. HTTP 409 means a valid action cannot be completed in the current state, such as starting a second simulation. Reload the report before retrying. HTTP 429 includes `Retry-After` in seconds.
-- Failed writes never reach the stream. The sampler logs an error type, skips that observation and retries at the next tick. An unavailable history store, incident store or failed manual capture returns HTTP 503. Alert processing runs after the local sample commits, so alert failures leave saved measurements available.
+- Failed writes never reach the stream. The sampler logs an error type, skips that observation and retries at the next tick. Unavailable history, incident or release storage and failed manual captures return HTTP 503. Alert processing runs after the local sample commits, so alert failures leave saved measurements available.
 - A process snapshot expires after 15 seconds. HTTP 503 indicates that no fresh snapshot exists. Stored history can still include past readings.
 - A stale stream closes with code 1013. Reconnect with backoff and refresh history to recover missed observations. Slow readers may skip updates. Sending data to this feed closes it with code 1008.
 

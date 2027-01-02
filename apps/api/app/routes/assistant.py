@@ -8,7 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.assistant import Assistant, Brief, CaseList, Inquiry
 from app.evidence import Scope
-from app.routes.incidents import no_body, no_query
+from app.inputs import body_schema, no_body, no_query, read_json
 
 router = APIRouter(
     prefix="/assistant",
@@ -19,18 +19,7 @@ router = APIRouter(
 
 
 async def inquiry(request: Request) -> Inquiry:
-    # Do not echo invalid questions, unexpected fields or secrets in validation errors.
-    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
-        raise HTTPException(415, "Send a JSON request.")
-    data = bytearray()
-    async for chunk in request.stream():
-        if len(data) + len(chunk) > 2048:
-            raise HTTPException(413, "Request exceeds 2 KiB.")
-        data.extend(chunk)
-    try:
-        return Inquiry.model_validate_json(data)
-    except ValidationError:
-        raise HTTPException(422, "Use a valid incident ID and at most 320 characters.") from None
+    return await read_json(request, Inquiry, "Use a valid incident ID and at most 320 characters.")
 
 
 @router.get("/{scope}/incidents", dependencies=[Depends(no_body)])
@@ -46,12 +35,8 @@ def cases(request: Request, scope: Scope) -> CaseList:
 @router.post(
     "/{scope}/report",
     responses={404: {"description": "No approved incident with this ID in this source"}},
-    openapi_extra={
-        "requestBody": {
-            "required": True,
-            "content": {"application/json": {"schema": Inquiry.model_json_schema()}},
-        }
-    },
+    max_body_size=2048,
+    openapi_extra=body_schema(Inquiry),
 )
 def report(request: Request, scope: Scope, query: Annotated[Inquiry, Depends(inquiry)]) -> Brief:
     """Build a cited report from one snapshot. A local language model is opt-in."""

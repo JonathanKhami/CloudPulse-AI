@@ -1,5 +1,5 @@
 import { useAccess } from '@/hooks/useAccess'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowUpRight,
   LogOut,
@@ -10,6 +10,7 @@ import {
   Menu,
   Laptop,
   PanelLeft,
+  RefreshCw,
   SearchIcon,
   Settings,
   CircleHelp,
@@ -26,7 +27,7 @@ import {
   DropdownMenuSeparator,
 } from './ui/dropdown-menu'
 import { Hint, Modal } from './Controls'
-import { groups, pages, localAllowed, type Source, type Page } from './navigation'
+import { groups, pages, localAllowed, demoMode, type Source, type Page } from './navigation'
 import { cn } from '@/lib/utils'
 import { age, type Incident } from '@/data/fleet'
 import { ReportingPage } from '@/features/ReportingPage'
@@ -51,10 +52,12 @@ function Sidebar({
   page,
   onHelp,
   health,
+  checkHealth,
   mobile = false,
-}: NavProps & { collapsed: boolean; health: string; mobile?: boolean }) {
+}: NavProps & ReturnType<typeof useHealth> & { collapsed: boolean; mobile?: boolean }) {
   function link(id: Page) {
     if (id === 'processes' && source !== 'local') return null
+    if (id === 'devices' && demoMode) return null
     const { icon: Icon, name } = pages[id]
     const count = alerts?.length ?? active.length
     const item = (
@@ -86,7 +89,16 @@ function Sidebar({
     )
   }
   const status = (
-    <span className="api-status">
+    <button
+      className="api-status hover:bg-accent focus-visible:-outline-offset-2"
+      aria-label={health + ', check connection'}
+      aria-live="polite"
+      aria-atomic="true"
+      aria-disabled={health === 'Checking API'}
+      onClick={() => {
+        if (health !== 'Checking API') checkHealth()
+      }}
+    >
       <i
         className={cn(
           'dot',
@@ -97,13 +109,10 @@ function Sidebar({
               : 'bg-slate-400',
         )}
       />
-      {!collapsed && (
-        <>
-          {health}
-          <small>v0.7.0</small>
-        </>
-      )}
-    </span>
+      <span className={collapsed ? 'sr-only' : undefined}>{health}</span>
+      {!collapsed && health === 'API offline' && <RefreshCw size={14} />}
+      {!collapsed && <small>v0.8.0</small>}
+    </button>
   )
   return (
     <aside className={cn('sidebar', mobile ? 'mobile-nav' : 'desktop-nav', collapsed && 'narrow')}>
@@ -149,8 +158,8 @@ function Sidebar({
         side="right"
         text={
           health === 'API offline'
-            ? 'Start the local API. Simulated readings remain available.'
-            : 'FastAPI liveness check · GET /health'
+            ? 'Check the API again. Simulated readings remain available.'
+            : 'Check the API connection · GET /health'
         }
       >
         {status}
@@ -168,17 +177,28 @@ export function Shell({
   page,
   go,
   children,
+  dialogs,
   elapsed,
   openIncident,
   onSearch,
 }: Omit<NavProps, 'onHelp'> & {
   changeSource: (next: Source) => void
   children: ReactNode
+  dialogs: ReactNode
   elapsed: number
   openIncident: (event: Incident) => void
   onSearch: () => void
 }) {
-  const health = useHealth()
+  const { health, checkHealth } = useHealth()
+  const drawerButton = useRef<HTMLButtonElement>(null)
+  const drawerPanel = useRef<HTMLDivElement>(null)
+  const previousPage = useRef(page)
+  useEffect(() => {
+    if (page !== previousPage.current) {
+      previousPage.current = page
+      document.getElementById('content')?.focus({ preventScroll: true })
+    }
+  }, [page])
   const access = useAccess()
   const local = source === 'local'
   const [collapsed, setCollapsed] = useState(false)
@@ -196,12 +216,12 @@ export function Shell({
     setDrawer(false)
     setHelp(true)
   }
-  const nav = { source, active, alerts, page, go: navigate, onHelp: showGuide, health }
+  const nav = { source, active, alerts, page, go: navigate, onHelp: showGuide, health, checkHealth }
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
-        if (!document.querySelector('[role="dialog"]')) onSearch()
+        if (!document.querySelector('[role="dialog"], [role="menu"]')) onSearch()
       }
     }
     window.addEventListener('keydown', shortcut)
@@ -216,13 +236,27 @@ export function Shell({
           event.preventDefault()
           document.getElementById('content')?.focus()
         }}
-        className="sr-only focus:not-sr-only focus:fixed focus:z-50 focus:bg-card focus:p-3"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-card focus:p-3"
       >
         Skip to content
       </a>
       <Sidebar {...nav} collapsed={collapsed} />
       <Dialog open={drawer} onOpenChange={setDrawer}>
         <DialogContent
+          ref={drawerPanel}
+          onOpenAutoFocus={(event) => {
+            // Radix skips links by default and would focus the Documentation tooltip.
+            const activeLink =
+              drawerPanel.current?.querySelector<HTMLAnchorElement>('a[aria-current="page"]')
+            if (activeLink) {
+              event.preventDefault()
+              activeLink.focus()
+            }
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            if (document.activeElement === document.body) drawerButton.current?.focus()
+          }}
           showCloseButton={false}
           className="top-0 left-0 h-dvh w-64 translate-0 gap-0 rounded-none border-0 p-0"
         >
@@ -256,7 +290,10 @@ export function Shell({
           <Button
             size="icon-sm"
             variant="ghost"
+            ref={drawerButton}
             aria-label="Open navigation"
+            aria-haspopup="dialog"
+            aria-expanded={drawer}
             className="drawer-button"
             onClick={() => setDrawer(true)}
           >
@@ -274,22 +311,28 @@ export function Shell({
             <img src="/pulse.svg" width="30" height="28" alt="" />
           </a>
           <div className="bar-divider" />
-          <button aria-label="Search" className="search-trigger" onClick={onSearch}>
+          <button
+            aria-label="Search"
+            aria-keyshortcuts="Control+k Meta+k"
+            aria-haspopup="dialog"
+            className="search-trigger"
+            onClick={onSearch}
+          >
             <SearchIcon size={17} />
             <span>{local ? 'Search pages, processes...' : 'Search servers, incidents...'}</span>
             <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} K</kbd>
           </button>
           <span className="grow" />
-          {page === 'devices' || page === 'deployments' ? (
-            <span className="sim-label local-source">
-              <Laptop size={15} />
-              API workspace
-            </span>
-          ) : page === 'simulator' ? (
+          {demoMode || page === 'simulator' ? (
             <button onClick={showGuide} className="sim-label">
               <FlaskConical size={14} />
               Simulation only
             </button>
+          ) : page === 'devices' || page === 'deployments' ? (
+            <span className="sim-label local-source">
+              <Laptop size={15} />
+              API workspace
+            </span>
           ) : localAllowed ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -428,7 +471,7 @@ export function Shell({
             </DropdownMenuContent>
           </DropdownMenu>
         </header>
-        <main id="content" tabIndex={-1}>
+        <main id="content" aria-label={pages[page].name} tabIndex={-1}>
           {page === 'costs' || page === 'analytics' || page === 'devices' || page === 'deployments' ? (
             <ReportingPage page={page} local={local} />
           ) : (
@@ -436,21 +479,40 @@ export function Shell({
           )}
         </main>
       </div>
+      {dialogs}
       {help && (
         <Modal
           title="Dashboard guide"
-          description="CloudPulse AI · Phase 7"
+          description="CloudPulse AI · Phase 8"
           onClose={() => setHelp(false)}
         >
           <section className="space-y-3 text-sm leading-relaxed text-muted-foreground">
+            <h2>Keyboard controls</h2>
+            <p>
+              Press Tab to reach Skip to content. Use Ctrl K or ⌘ K to search, choose a result with the
+              arrow keys and press Enter to open it. Escape closes a dialog.
+            </p>
             {localAllowed && (
               <>
-                <h2>Devices and deployments</h2>
-                <p>
-                  Devices shows the computers enrolled with this API. Deployments lists verified running
-                  revisions and recent request traces. Both pages use the connected API even in demo
-                  mode.
-                </p>
+                {demoMode ? (
+                  <>
+                    <h2>Local demo</h2>
+                    <p>
+                      The demo uses a temporary sandbox and never samples your computer. Deployments
+                      shows example releases and real requests to this demo API. Stopping the server
+                      clears the sandbox.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h2>Devices and deployments</h2>
+                    <p>
+                      Devices shows the computers enrolled with this API. Deployments lists verified
+                      running revisions and recent request traces. Both pages use the connected API even
+                      in demo mode.
+                    </p>
+                  </>
+                )}
                 <h2>Cost Optimization</h2>
                 <p>
                   Explore the sample AWS bill or import an authorized CSV on this computer. Select a
@@ -458,19 +520,23 @@ export function Shell({
                 </p>
                 <h2>Analytics</h2>
                 <p>
-                  Use the example to explore trends and forecasts. Switch to Local host for recorded
-                  performance and incident reports. Export CSV uses the selected filters.
+                  Use the example to explore trends and forecasts.{' '}
+                  {!demoMode && 'Switch to Local host for recorded performance and incident reports. '}
+                  Export CSV uses the selected filters.
                 </p>
                 <h2>AI Assistant</h2>
                 <p>
-                  Choose an example, a sandbox run or a local incident. Select a numbered citation to see
-                  the supporting record. Only the optional AI draft uses a local model.
+                  {demoMode
+                    ? 'Choose an example or a sandbox run.'
+                    : 'Choose an example, a sandbox run or a local incident.'}{' '}
+                  Select a numbered citation to see the supporting record.{' '}
+                  {!demoMode && 'Only the optional AI draft uses a local model.'}
                 </p>
                 <h2>Anomaly Detection</h2>
                 <p>
-                  The local model needs 60 earlier readings to learn a baseline. Choose Evaluation to
-                  compare the model with the default alert rules on a labeled simulation. Only alert
-                  rules open incidents.
+                  {!demoMode && 'The local model needs 60 earlier readings to learn a baseline. '}Use
+                  Evaluation to compare the model with the default alert rules on a labeled simulation.
+                  Only alert rules open incidents.
                 </p>
                 <h2>Failure Simulator</h2>
                 <p>
@@ -527,8 +593,9 @@ export function Shell({
                   Ctrl K or ⌘ K to search all environments.
                 </p>
                 <p>
-                  The API status is a real health check. For live readings, run the local app on your
-                  machine and choose Local host.
+                  The API status is a real health check. Select it to check again.{' '}
+                  {!demoMode &&
+                    'For live readings, run the local app on your machine and choose Local host.'}
                 </p>
               </>
             )}

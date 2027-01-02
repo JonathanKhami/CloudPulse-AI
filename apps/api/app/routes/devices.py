@@ -6,10 +6,10 @@ from typing import Annotated
 
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, HTTPException, Path, Request
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
 from app import devices as fleet
-from app.routes.incidents import no_body, no_query
+from app.inputs import CONTROL_LIMIT, body_schema, no_body, no_query, read_json
 
 router = APIRouter(prefix="/devices", tags=["Devices"])
 DeviceID = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
@@ -25,32 +25,8 @@ def database(request: Request) -> Iterator[sa.Engine]:
 Database = Annotated[sa.Engine, Depends(database)]
 
 
-def body(model: type[BaseModel]) -> dict:
-    return {
-        "requestBody": {
-            "required": True,
-            "content": {"application/json": {"schema": model.model_json_schema()}},
-        }
-    }
-
-
-async def parse[T: BaseModel](request: Request, model: type[T], message: str) -> T:
-    """Bound the entire payload and never echo unapproved fields or secrets."""
-    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
-        raise HTTPException(415, "Send a JSON request.")
-    data = bytearray()
-    async for chunk in request.stream():
-        if len(data) + len(chunk) > 1024:
-            raise HTTPException(413, "Request exceeds 1 KiB.")
-        data.extend(chunk)
-    try:
-        return model.model_validate_json(data)
-    except ValidationError:
-        raise HTTPException(422, message) from None
-
-
 async def enrollment(request: Request) -> fleet.Enrollment:
-    return await parse(
+    return await read_json(
         request,
         fleet.Enrollment,
         "Choose a name of 1–48 characters beginning with a letter or digit. "
@@ -74,7 +50,7 @@ async def credentials(request: Request) -> str:
 
 
 async def measurements(request: Request) -> fleet.Measurements:
-    return await parse(
+    return await read_json(
         request,
         fleet.Measurements,
         "Send only numeric cpu, memory and disk percentages between 0 and 100.",
@@ -88,7 +64,11 @@ def devices(db: Database) -> fleet.Registry:
 
 
 @router.post(
-    "", dependencies=[Depends(no_query)], status_code=201, openapi_extra=body(fleet.Enrollment)
+    "",
+    dependencies=[Depends(no_query)],
+    status_code=201,
+    max_body_size=CONTROL_LIMIT,
+    openapi_extra=body_schema(fleet.Enrollment),
 )
 def enroll(
     db: Database, registration: Annotated[fleet.Enrollment, Depends(enrollment)]
@@ -100,7 +80,12 @@ def enroll(
         raise HTTPException(409, "That device name is already registered.") from None
 
 
-@router.post("/ingest", dependencies=[Depends(no_query)], openapi_extra=body(fleet.Measurements))
+@router.post(
+    "/ingest",
+    dependencies=[Depends(no_query)],
+    max_body_size=CONTROL_LIMIT,
+    openapi_extra=body_schema(fleet.Measurements),
+)
 def ingest(
     db: Database,
     token: Annotated[str, Depends(credentials)],

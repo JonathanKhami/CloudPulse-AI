@@ -1,50 +1,55 @@
-# How CloudPulse AI works in Phase 7
+# CloudPulse AI architecture
 
-**Local host** measures the computer running FastAPI. Start it on your Mac to see your Mac's performance. **Simulated data** generates a separate fleet of 24 example servers in the browser. Both views use the same React charts. **Failure Simulator** is a third data path. FastAPI calculates synthetic readings for fictional services and uses the same alert logic that evaluates the local host.
+CloudPulse runs a React dashboard and one FastAPI worker. The default database is SQLite. The [interview demo](demo.md) starts an isolated session with `python3 scripts/dev.py --setup --demo`. For live measurements, stop the demo with **Control+C** and run `python3 scripts/dev.py` from the project root.
 
-## Start on a Mac
+## Where each reading comes from
 
-From the project folder in Terminal, run `python3 scripts/dev.py --setup`. Open [the dashboard](http://127.0.0.1:3000) and leave Terminal running. The [launcher](../scripts/dev.py) installs the dependencies, applies Alembic database migrations and starts Vite and one FastAPI worker. On subsequent runs, use `python3 scripts/dev.py`. Add `--postgres` to use PostgreSQL with Docker Compose. The default SQLite database works without Docker. Each database keeps its own history.
+| Source | What it measures | Where it goes |
+| --- | --- | --- |
+| Local host | Operating system counters visible to the API process, plus CloudPulse request timings | Seven days of host samples and a separate local incident history. Process details stay in memory. |
+| Devices | CPU, memory and disk percentages submitted by an enrolled agent | A time series per device ID. The agent never submits process names. |
+| Simulated data | A browser-generated fleet of 24 servers | React state in the browser. The fleet does not feed incident rules. |
+| Failure Simulator | A timed sequence of synthetic readings for one fictional service | A sandbox with independent rules, logs, incidents and email previews. |
+| Evaluation | A fixed, labeled synthetic workload for comparing detectors | An in-memory replay with fresh rules and a separate baseline. |
+
+The `--demo` option opens Failure Simulator with tracing enabled. A temporary database and inbox isolate the session from saved data. The host collector, real device reporting and external mail delivery are inactive. Choosing **Simulated data** during a normal launch only changes the browser view. The local sampler keeps running until you stop the API.
+
+## Local application
+
+This diagram shows a normal launch. In a demo session, the sandbox clock runs without the host and device inputs.
 
 ```mermaid
 flowchart TB
   subgraph browser["Browser"]
-    demo["24 simulated servers and example incidents"] --> ui["React dashboard and Recharts"]
-    feed["Local host view"] --> ui
-    health["API indicator"] --> ui
+    fleet["24 simulated servers"] --> ui["React and Recharts"]
   end
-  subgraph host["Computer running CloudPulse"]
-    vite["Vite on port 3000"]
-    routes["FastAPI on port 8100"]
-    os["Operating system counters"] --> sampler["psutil collector and monitor"]
-    sampler -->|"Host and API metrics"| db[("SQLite or PostgreSQL")]
-    sampler -->|"Latest process list"| ram["Memory only"]
-    db -->|"History"| routes
-    db -->|"Committed readings and disk rule"| analysis["Anomaly scores and disk forecast"]
-    analysis -->|"On request"| routes
-    replay["Fixed labeled simulation"] -->|"Model and rule evaluation"| routes
-    db -->|"Recorded metrics and incidents"| stats["UTC daily reports and forecast checks"]
-    example["Simulated service history"] --> stats
-    stats -->|"Snapshot and matching daily CSV"| routes
-    billing["Sample bill or approved local CSV"] --> spend["Validate totals and aggregate USD charges in memory"]
-    spend -->|"Cost reports, estimates and CSV"| routes
-    db -->|"Approved incidents and events"| retrieve["Cosine retrieval in memory or pgvector"]
-    guides["Reviewed runbooks"] --> retrieve
-    retrieve -->|"Selected passages"| report["Validate findings and citations"]
-    report -->|"Optional drafting"| llm["Local model API"]
-    llm -->|"Sentence selections"| report
-    report -->|"Incident brief"| routes
-    ram -->|"Current snapshot"| routes
-    sampler -->|"New reading after database commit"| routes
-    routes -->|"HTTP responses and WebSocket messages"| vite
+  ui <-->|"HTTP and WebSocket"| vite["Vite proxy"]
+  vite <-->|"Same origin"| guard["Loopback, origin and access checks"]
+  guard <--> api["FastAPI • one worker"]
+  subgraph sources["Inputs"]
+    host["Host collector • 5 s"]
+    lab["Sandbox clock • 2 s"]
+    agent["Enrolled agent • 10 s"]
   end
-  vite -->|"Local connections only"| feed
-  vite -->|"Health response"| health
+  host -->|"Commit sample"| db[("SQLite or PostgreSQL")]
+  host -->|"Saved reading"| rules["Incident rules by source"]
+  lab -->|"Synthetic reading"| rules
+  rules -->|"Separate incident histories"| db
+  agent -->|"Device token"| guard
+  api <-->|"Read history and store device samples"| db
+  api -->|"Start or stop scenario"| lab
+  db --> analysis["Anomaly scores, forecasts and analytics"]
+  analysis --> api
+  db -->|"Selected incident and verified events"| report["Cited report"]
+  guides["Reviewed runbooks"] --> report
+  report --> api
 ```
 
-The arrows follow data toward the dashboard. The browser starts the requests. [Vite](../apps/web/vite.config.ts) forwards the local dashboard's HTTP and WebSocket requests to FastAPI on the same computer.
+The [launcher](../scripts/dev.py) applies Alembic migrations before starting the API and [Vite](../apps/web/vite.config.ts). The browser uses one origin for requests, even though Vite and FastAPI listen on different ports. In normal local mode, use `--postgres` for a separate [Docker Compose database](database.md) with pgvector. The two stores keep independent histories.
 
-## How a private release reaches the dashboard
+The API also accepts [approved cost exports](costs.md) for in-memory analysis. The [optional local language model](assistant.md) can select sentences for a report. Both paths work with the same dashboard. The default demo needs neither AWS access nor a model download.
+
+## Optional private deployment
 
 ```mermaid
 flowchart LR
@@ -64,13 +69,15 @@ flowchart LR
   prom["Authorized Prometheus scraper"] --> api
 ```
 
-In the [AWS design](aws.md), GitHub Actions tests each change. A separate manual workflow reruns checks and waits for approval. It requests temporary credentials and publishes an immutable image tag. The release script checks that the service answers with the requested commit before recording the event. On failure it attempts to restart the previous container. Both versions must be compatible with the current database schema. Live provisioning and recovery still require an approved rehearsal.
+The [AWS design](aws.md) is optional. The [demo rehearsal](demo.md#4-rehearse-a-rollback-and-trace-a-request) adds fictional release and rollback events to the demonstration timeline. The trace check sends a real local HTTP request. Terraform tests use mock resources, and recovery tests simulate host commands. GitHub Actions tests changes on pull requests and pushes to the main branch. A separate manual workflow reruns checks and waits for approval. It requests temporary credentials and publishes an immutable image tag. The release script checks that the service answers with the requested commit before recording the event. On failure it attempts to restart the previous container. Both versions must be compatible with the current database schema. Live provisioning and recovery still require an approved rehearsal.
 
 An [enrolled device](devices.md) submits a small aggregate sample to a dedicated endpoint. The API associates that credential with exactly one device, timestamps the sample and keeps its history separate from the host sampler and sandbox. The dashboard polls these records. A device can misreport its measurements. The connection indicator only describes recent delivery.
 
 [Request tracing](observability.md) attaches one trace ID to the HTTP response, OpenTelemetry server span and structured log entry. The dashboard shows the latest 100 spans in memory. A Prometheus scraper can count responses by method, route template and status across requests. Trace IDs stay out of Prometheus labels so the number of metric series stays bounded.
 
 ## Follow one real reading
+
+These steps describe a normal launch with the host collector active.
 
 1. **Collect.** The [monitor](../apps/api/app/monitor.py) takes a sample at startup and every five seconds. The [collector](../apps/api/app/collector.py) reads CPU, memory, root disk usage, network counters and uptime. CPU and network rates need two observations, so a dash on startup is expected. Blocking work runs on background threads so the API can keep serving requests.
 2. **Measure the API.** [Middleware](../apps/api/app/middleware.py) counts completed CloudPulse HTTP requests, elapsed time and responses with status 400 or higher. The sample includes mean response time and error percentage. When there are no requests, both measurements are unavailable. Dashboard requests and health checks contribute to these figures. The API excludes WebSocket traffic, sandbox controls, sandbox incidents and notifications, analysis, assistant, device, release, authentication, static asset and observability routes. Prometheus has separate counters for HTTP requests, including validation errors.
@@ -150,32 +157,31 @@ The cost forecast averages four prior matching weekdays. The utilization forecas
 | Event | What to expect |
 | --- | --- |
 | Pause the local dashboard | The view freezes. The backend continues recording. Refresh reloads a snapshot and resume catches up with history. |
-| Close the browser or switch to the demo fleet | The sampler continues until you stop the API. Press Control+C in Terminal to stop both development servers. |
+| Close the browser or switch to the demo fleet | In normal mode the sampler continues until you stop the API. Press Control+C in Terminal to stop both development servers. |
 | Lose the WebSocket | The browser retries with increasing delays up to 15 seconds and requests history again. Old readings are marked stale after about 15 seconds. |
 | See **API connected** | The [health probe](../apps/web/src/hooks/useHealth.ts) received a valid response from `/health`. It checks about every 30 seconds. Database availability and sample freshness have separate indicators. |
-| Restart CloudPulse | Host history, rules, incidents and the sandbox clock survive in the selected database. The process list and analysis caches start fresh. |
+| Restart a normal installation | Host history, rules, incidents and the sandbox clock survive in the selected database. The process list, sessions, request traces and analysis caches start fresh. |
+| Stop the demo with Control+C | The launcher discards the temporary database and email inbox. Downloaded reports remain on disk. |
 
 ## Privacy and scope
 
 The process view displays short names, IDs, CPU use and resident memory for processes the current user can read and owns on supported POSIX systems. The list stays in memory. The collector excludes command lines and environment variables. A process using two full CPU cores can reach 200% while the host chart shows utilization across all cores. These figures describe resource use. They cannot establish whether software is safe.
 
-The default launcher grants local administrator access after checking the peer, Host and browser origin. Other programs on the same computer can still read telemetry and change rules. Use a trusted computer. The deployment image requires [role tokens](access.md) and a private tunnel. The API checks both HTTP and WebSocket authorization. A deployment measures resources visible to its container. A Mac running the browser can send its own readings using the separate [device agent](devices.md).
+The default launcher grants local administrator access after checking the peer, Host and browser origin. Other programs on the same computer can still read telemetry and change rules. Use a trusted computer. The deployment image requires [role tokens](access.md) and a private tunnel. The API checks HTTP and WebSocket authorization and verifies the session again before each live sample. Shared role keys provide no per-person audit trail. A deployment measures resources visible to its container. A Mac running the browser can send its own readings using the separate [device agent](devices.md).
 
 With `--host 0.0.0.0`, the launcher serves the browser demo fleet. Vite forwards the health check and disables the proxy for telemetry, analysis, the assistant, incident controls and the failure simulator. FastAPI still records its own machine locally. Opening a remote preview gives the browser no access to performance data from your Mac.
 
 ## Interview walkthrough
 
-1. Select **Local host**, open **Infrastructure** and note the last sample time and database. Wait for another reading. Explain why a WebSocket works well for new readings and an HTTP query helps recover after a disconnection.
-2. Open **Processes**, sort by memory and select a row. Explain why the app keeps only a current snapshot of potentially sensitive process names while retaining aggregate metrics for trend analysis.
-3. Switch to **Simulated data** and choose **Staging**. [The browser simulation](../apps/web/src/data/telemetry.ts) generates repeatable readings from server IDs and timestamps. It averages host CPU, memory and latency and sums network rates. A real multi-host deployment would need to account for differences in host capacity and request counts.
-4. In the local app, open **Failure Simulator**. Choose **CPU spike**, `api-sandbox` and 15 seconds. With the default CPU rule, the first breach occurs at the start, detection at second 2 and expiry at second 15. Acknowledge the incident while it is active and follow its ID into the log explorer. Open the **Email** tab to see the opening and resolution previews. For this incident, time to detect is 2 seconds and time to resolve is 13 seconds. Other retained incidents can change the displayed means.
-5. Explain why this version uses one FastAPI worker. Each worker would start its own sampler and scenario clock and maintain its own HTTP counters. The lock that protects incident updates in SQLite also belongs to a single worker. A future deployment could move collection into a dedicated service and let multiple API workers read shared data.
-6. Compare false positives and missed faults in the [evaluation](evaluation.md). Explain why the app keeps rule-based alerts even when the anomaly model flags a reading earlier.
-7. Follow a citation from **AI Assistant** back to a recorded event. Explain why the system can prove a breach and its timestamp while a plausible explanation still needs investigation. Describe what happens when model output falls outside the allowed sentences.
-8. In **Cost Optimization**, compare the April Amazon EC2 daily and monthly downloads. Explain why a bill shows prices and quantities, while deciding whether a resource is underused also requires utilization history.
-9. In **Analytics**, compare the backtest with measured CPU use. Describe why the forecast must be fitted without access to the days used to measure its error.
+Start with the [15-second outage](demo.md). Use the incident timeline to explain why acknowledgment and recovery have different timestamps. Then pick one design decision to explore.
 
-See the [roadmap](../ROADMAP.md), [API reference](../apps/api/README.md) and [database guide](database.md).
+| Question | Decision and trade-off |
+| --- | --- |
+| Why use both HTTP and a WebSocket? | The socket delivers fresh readings. HTTP supplies the initial window and fills gaps after reconnects. The browser merges by timestamp to handle overlap. |
+| Why one API worker? | The worker owns the sampler, simulation clock, in-memory sessions and incident lock. Additional workers could duplicate collection and disagree on session state. Scaling would require separate collection and coordination across workers. |
+| Why keep rules alongside machine learning? | Default rules caught more faulty readings on the [synthetic comparison](evaluation.md). The model can surface unusual combinations earlier. Neither detector proves a cause. |
+| How does the assistant support a claim? | Follow its citation to a record, verified event or reviewed guide. Measurements support timing claims. A guide supports a hypothesis that still needs investigation. |
+| What can a cost report prove? | A [billing export](costs.md) can establish a charge. Estimating savings also requires utilization and pricing assumptions. Only later bills can demonstrate realized savings. |
+| How would you verify a deployment? | Match the health response to the approved Git revision and confirm the recorded event. Reversing the container image leaves database migrations in place. Keep a tested backup and check schema compatibility before rollback. |
 
-10. In **Deployments**, run a trace check and locate the ID in Terminal. Explain how a trace identifies one request while a counter shows how often the same problem happened.
-11. In **Devices**, explain the difference between a role that reads several histories and a device credential that submits readings to just one. Describe what revocation does to earlier readings.
+See the [API reference](../apps/api/README.md), [database guide](database.md), [access model](access.md) and [roadmap](../ROADMAP.md).

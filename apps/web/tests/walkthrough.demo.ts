@@ -1,0 +1,42 @@
+import { expect, test } from '@playwright/test'
+
+test('the temporary demo uses a sandbox incident, a browser-only rollback and a real trace', async ({
+  page,
+  request,
+}) => {
+  const paths: string[] = []
+  page.on('request', (r) => paths.push(r.method() + ' ' + new URL(r.url()).pathname))
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await page.addInitScript(() => sessionStorage.setItem('source', 'local'))
+  await page.goto('/#simulator')
+  await expect(page.getByRole('heading', { name: 'Incident walkthrough' })).toBeVisible()
+  await expect(button('Service outage')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button('Service, worker-sandbox')).toBeVisible()
+  await expect(button('Duration, 15 seconds')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Devices', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Processes', exact: true })).toHaveCount(0)
+  expect((await request.get('/api/v1/processes')).status()).toBe(404)
+  await button('Start simulation').click()
+  const event = page.locator('button.history-row').filter({ hasText: 'worker-sandbox' }).first()
+  await expect(event).toContainText('Open', { timeout: 12000 })
+  await expect(event).toContainText('Resolved', { timeout: 23000 })
+  await page.getByRole('link', { name: 'Ask assistant', exact: true }).click()
+  await expect(button('Sandbox')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('heading', { name: 'Timeline' })).toBeVisible()
+  await expect(page.getByRole('main')).toContainText('worker-sandbox')
+  await page.getByRole('link', { name: 'Deployments', exact: true }).click()
+  await button('Simulate failed release').click()
+  await expect(page.getByText('v2 failed its health check')).toBeVisible()
+  await page.setViewportSize({ width: 375, height: 812 })
+  await button('Roll back to v1').click()
+  await expect(page.getByText('v1 restored and verified')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+  await button('Reset rehearsal').click()
+  await expect(button('Simulate failed release')).toBeVisible()
+  await button('Run trace check').click()
+  await expect(page.getByText(/Trace matched/)).toBeVisible()
+  expect((await (await request.get('/api/v1/releases')).json()).events).toEqual([])
+  expect(paths).not.toContain('POST /api/v1/releases')
+  expect(paths).not.toContain('GET /api/v1/processes')
+  expect(paths).not.toContain('GET /api/v1/metrics')
+})

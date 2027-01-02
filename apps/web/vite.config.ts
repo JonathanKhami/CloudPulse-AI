@@ -22,7 +22,10 @@ export default defineConfig({
   cacheDir: 'node_modules/.vite-' + apiPort,
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
-  define: { __LOCAL_FEED__: JSON.stringify(local) },
+  define: {
+    __LOCAL_FEED__: JSON.stringify(local),
+    __SANDBOX_DEMO__: JSON.stringify(local && process.env.CLOUDPULSE_DEMO === '1'),
+  },
   server: {
     port: 3000,
     host: '127.0.0.1',

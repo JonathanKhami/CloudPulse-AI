@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from secrets import token_hex
+from unittest.mock import Mock
 
 import pytest
 import sqlalchemy as sa
@@ -79,6 +80,8 @@ def test_anonymous_access_and_origin_guard(client):
     for path in (DEVICES, RELEASES, METRICS, TRACES, "/metrics", "/api/v1/processes"):
         assert client.get(path).status_code == 401
     assert client.post(DEVICES, json={"name": "Mac"}).status_code == 401
+    repeated = [("sec-fetch-site", "same-origin"), ("sec-fetch-site", "cross-site")]
+    assert client.get(AUTH + "/session", headers=repeated).status_code == 403
     with pytest.raises(WebSocketDisconnect) as exc, client.websocket_connect(STREAM):
         pytest.fail("Accepted an unauthenticated live stream")
     assert exc.value.code == 1008
@@ -184,3 +187,82 @@ def test_running_release_only_and_history_across_restarts(url, monkeypatch):
             "revision": original,
             "events": events,
         }
+
+
+def test_viewer_can_investigate_but_cannot_control_the_sandbox(client):
+    viewer = bearer(VIEWER)
+    sandbox = "/api/v1/incidents/sandbox"
+    before = client.get(sandbox, headers=viewer).json()
+    scenario = {"metric": "cpu", "service": "worker-sandbox", "duration_seconds": 15}
+    for method, path, payload in (
+        ("POST", "/api/v1/sandbox/start", scenario),
+        ("POST", "/api/v1/sandbox/stop", None),
+        ("PUT", sandbox + "/rules", before["rules"][0]),
+        ("POST", sandbox + "/SIM-0001/acknowledge", None),
+    ):
+        assert client.request(method, path, headers=viewer, json=payload).status_code == 403
+    assert client.get(sandbox, headers=viewer).json() == before
+    report = "/api/v1/assistant/example/report"
+    assert client.post(report, json={"incident_id": "SIM-0001"}).status_code == 401
+    example = client.post(report, headers=viewer, json={"incident_id": "SIM-0001"})
+    assert example.status_code == 200 and example.json()["source"] == "example"
+    assert client.post("/api/v1/sandbox/start", headers=bearer(ADMIN), json=scenario).is_success
+    assert client.get(sandbox, headers=viewer).json()["run"]["service"] == "worker-sandbox"
+    assert client.post("/api/v1/sandbox/stop", headers=viewer).status_code == 403
+    assert client.post("/api/v1/sandbox/stop", headers=bearer(ADMIN)).is_success
+
+
+def test_credential_precedence_and_scrape_boundary(client):
+    assert client.post(AUTH + "/login", headers=bearer(ADMIN)).is_success
+    cookie = access.COOKIE + "=" + client.cookies[access.COOKIE]
+    assert client.get(TRACES).is_success
+    assert client.get("/metrics", headers={"Cookie": cookie}).status_code == 401
+    assert client.get("/metrics", headers=bearer(ADMIN)).is_success
+    assert client.get(TRACES, headers=bearer(VIEWER)).status_code == 403
+    for headers in (
+        [("Authorization", "Bearer invalid")],
+        [("Authorization", "Bearer " + ADMIN), ("Authorization", "Bearer " + VIEWER)],
+    ):
+        assert client.get(METRICS, headers=headers).status_code == 401
+        assert client.post(AUTH + "/login", headers=headers).status_code == 401
+    assert client.get(METRICS).is_success
+
+
+def test_session_expiry_and_capacity(client, monkeypatch):
+    # Freeze only the access module clock, leaving the ASGI event loop untouched.
+    clock = Mock()
+    clock.monotonic.return_value = 0
+    monkeypatch.setattr(access, "time", clock)
+    assert client.post(AUTH + "/login", headers=bearer(VIEWER)).is_success
+    policy = client.app.state.access
+    clock.monotonic.return_value = access.TTL - 1
+    assert client.get(METRICS).is_success
+    clock.monotonic.return_value = access.TTL
+    assert client.get(METRICS).status_code == 401
+    assert not policy.sessions
+    assert client.post(AUTH + "/login", headers=bearer(VIEWER)).is_success
+    for _ in range(128):
+        policy.issue("admin")
+    assert len(policy.sessions) == 128
+    assert client.get(METRICS).status_code == 401
+
+
+def test_release_storage_errors_are_safe(client, monkeypatch, caplog):
+    db = client.app.state.monitor.store.engine
+    revision = token_hex(20)
+    monkeypatch.setattr(client.app.state, "revision", revision)
+
+    def unavailable():
+        raise sa.exc.SQLAlchemyError("sensitive database diagnostics")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(db, "connect", unavailable)
+        for response in (
+            client.get(RELEASES, headers=bearer(VIEWER)),
+            client.post(
+                RELEASES, headers=bearer(ADMIN), json={"action": "deploy", "revision": revision}
+            ),
+        ):
+            assert response.status_code == 503
+            assert "sensitive database diagnostics" not in response.text + caplog.text
+    assert not client.get(RELEASES, headers=bearer(VIEWER)).json()["events"]

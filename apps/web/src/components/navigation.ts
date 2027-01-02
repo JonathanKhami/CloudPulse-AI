@@ -45,6 +45,7 @@ export function currentPage(): Page {
 
 export const localAllowed =
   __LOCAL_FEED__ && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+export const demoMode = localAllowed && __SANDBOX_DEMO__
 export type Source = 'local' | 'simulated'
 export interface DashboardProps {
   page: Page

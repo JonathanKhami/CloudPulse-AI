@@ -9,7 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.benchmark import Benchmark, evaluate
 from app.detection import AnalysisService, LocalReport
-from app.routes.incidents import no_body, no_query
+from app.inputs import no_body, no_query
 
 logger = logging.getLogger(__name__)
 router = APIRouter(

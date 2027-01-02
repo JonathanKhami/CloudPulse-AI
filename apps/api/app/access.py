@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from starlette.requests import HTTPConnection
 from starlette.types import Scope
 
-from app.routes.incidents import no_body, no_query
+from app.inputs import no_body, no_query
 
 type Role = Literal["admin", "viewer"]
 COOKIE = "cloudpulse_session"
@@ -79,7 +79,9 @@ class Access:
         method = scope.get("method", "GET")
         if not self.required or path in PUBLIC or (method == "POST" and path == INGEST):
             return None
-        role = self.role(scope)
+        # Scrapers intentionally use bearer credentials. A browser session is
+        # scoped to /api/v1 and is never accepted as a Prometheus credential.
+        role = self.bearer(scope) if path == "/metrics" else self.role(scope)
         if not role:
             return 401
         if role == "viewer":

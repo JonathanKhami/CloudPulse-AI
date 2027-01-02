@@ -1,6 +1,6 @@
 # CloudPulse AI roadmap
 
-**Phase 7 is in progress.** Phases 1–6 are implemented. The Phase 7 code and local checks are ready. Live AWS acceptance remains open. Phase 8 is planned.
+**Version 0.8.0** includes Phases 1–6, the local and automated parts of Phase 7 and the Phase 8 [security review](docs/security.md), [test suite](.github/workflows/ci.yml) and [portfolio walkthrough](docs/demo.md). Live AWS deployment and rollback remain open. The free release rehearsal runs entirely in the browser.
 
 Each section lists the checks that show a phase is complete. Keep simulated and observed data distinguishable throughout the project. Report measurements only when someone can reproduce them.
 

@@ -10,9 +10,9 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.analytics import InvalidSelection, Report, Source, report
 from app.analytics_forecast import Resource
-from app.routes.incidents import no_body
+from app.inputs import no_body, unique_filters
 
-router = APIRouter(tags=["Analytics"], dependencies=[Depends(no_body)])
+router = APIRouter(tags=["Analytics"], dependencies=[Depends(no_body), Depends(unique_filters)])
 
 
 class ReportQuery(BaseModel):
@@ -40,8 +40,6 @@ def analytics(request: Request, query: Annotated[ReportQuery, Query()]) -> Repor
     With no parameters, the last 30 days of the example are selected. The local
     source covers the last seven calendar days, including the current partial day.
     """
-    if any(len(request.query_params.getlist(key)) != 1 for key in request.query_params):
-        raise HTTPException(422, "Supply each filter once.")
     try:
         return report(request.app.state.monitor.store, **query.model_dump())
     except InvalidSelection as exc:

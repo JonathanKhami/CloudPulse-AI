@@ -182,3 +182,48 @@ def test_storage_failure_is_recoverable_and_logs_no_values(
         monkeypatch.undo()
         assert client.post(METRICS).status_code == 201
         assert client.get(PROCESSES).status_code == 200
+
+
+def test_control_inputs_are_bounded_and_do_not_echo_rejected_content(client: TestClient):
+    marker = "private-submitted-value"
+    for verb, route in (
+        ("POST", "/api/v1/releases"),
+        ("POST", "/api/v1/sandbox/start"),
+        ("PUT", "/api/v1/incidents/local/rules"),
+    ):
+        invalid = client.request(verb, route, json={marker: marker})
+        assert invalid.status_code == 422 and marker not in invalid.text
+        malformed = client.request(
+            verb, route, content='{"' + marker, headers={"content-type": "application/json"}
+        )
+        assert malformed.status_code == 422 and marker not in malformed.text
+        assert client.request(verb, route, content="{}").status_code == 415
+        duplicate = [("content-type", "application/json"), ("content-type", "text/plain")]
+        assert client.request(verb, route, content="{}", headers=duplicate).status_code == 415
+        assert client.request(verb, route, json={"x": marker * 50}).status_code == 413
+        streamed = client.request(
+            verb,
+            route,
+            content=iter([b" " * 1024, b"{}"]),
+            headers={"content-type": "application/json"},
+        )
+        assert streamed.status_code == 413
+    assert client.get("/api/v1/releases").json()["events"] == []
+    assert client.get("/api/v1/incidents/sandbox").json()["run"] is None
+
+
+def test_readers_reject_ambiguous_input_without_echo(client: TestClient):
+    marker = "private-submitted-value"
+    for path in (
+        f"{METRICS}?window=1h&window=7d",
+        f"{METRICS}?{marker}={marker}",
+        f"{PROCESSES}?token={marker}",
+        f"/api/v1/incidents/{marker}",
+        f"/api/v1/notifications/sandbox?token={marker}",
+    ):
+        response = client.get(path)
+        assert response.status_code == 422 and marker not in response.text
+    assert client.request("GET", METRICS, content=marker).status_code == 422
+    with pytest.raises(WebSocketDisconnect) as exc, client.websocket_connect(STREAM + "?token=x"):
+        pytest.fail("The stream accepts no query parameters")
+    assert exc.value.code == 1008

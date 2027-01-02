@@ -63,6 +63,22 @@ export default function LocalDashboard({ page, go: visit, changeSource }: Dashbo
       page={page}
       go={go}
       onSearch={() => setSearch(true)}
+      dialogs={
+        <>
+          {search && (
+            <Search
+              onClose={() => setSearch(false)}
+              go={go}
+              tasks={tasks}
+              showTask={(item) => {
+                select(item)
+                setSearch(false)
+              }}
+            />
+          )}
+          {selected && <TaskDetails selection={selected} onClose={() => select(null)} />}
+        </>
+      }
       openIncident={useDemo}
     >
       <div className="page-heading">
@@ -240,18 +256,6 @@ export default function LocalDashboard({ page, go: visit, changeSource }: Dashbo
           </Button>
         </section>
       )}
-      {search && (
-        <Search
-          onClose={() => setSearch(false)}
-          go={go}
-          tasks={tasks}
-          showTask={(item) => {
-            select(item)
-            setSearch(false)
-          }}
-        />
-      )}
-      {selected && <TaskDetails selection={selected} onClose={() => select(null)} />}
     </Shell>
   )
 }
